@@ -435,6 +435,53 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
     return fallbacks[lower] ?? 0.0;
   }
 
+  /// Automatically pairs garments based on tailor workflow:
+  /// e.g. Shirt -> Pant, Kurta -> Pajama, etc.
+  String _suggestNextClothingType() {
+    if (_items.isEmpty) {
+      return _garmentTypes.isNotEmpty ? _garmentTypes.first : 'Shirt';
+    }
+    final lastType = _items.last.clothingType.trim().toLowerCase();
+
+    String? target;
+    if (lastType.contains('shirt') && !lastType.contains('t-shirt') && !lastType.contains('safari')) {
+      target = 'pant';
+    } else if (lastType.contains('pant') || lastType.contains('trouser')) {
+      final hasShirt = _items.any((i) => i.clothingType.toLowerCase().contains('shirt'));
+      target = hasShirt ? 'kurta' : 'shirt';
+    } else if (lastType.contains('kurta') || lastType.contains('kudata') || lastType.contains('kurti')) {
+      target = 'pajama';
+    } else if (lastType.contains('pajama') || lastType.contains('paijama') || lastType.contains('salwar')) {
+      final hasKurta = _items.any((i) => i.clothingType.toLowerCase().contains('kurta'));
+      target = hasKurta ? 'pant' : 'kurta';
+    } else if (lastType.contains('coat') || lastType.contains('blazer')) {
+      target = 'pant';
+    } else if (lastType.contains('safari')) {
+      target = 'pant';
+    } else if (lastType.contains('sadri') || lastType.contains('waistcoat')) {
+      target = 'kurta';
+    }
+
+    if (target != null) {
+      for (final g in _garmentTypes) {
+        final gLower = g.trim().toLowerCase();
+        if (gLower == target ||
+            gLower.contains(target) ||
+            (target == 'pajama' && (gLower.contains('paijama') || gLower.contains('pyjama')))) {
+          return g;
+        }
+      }
+    }
+
+    for (final g in _garmentTypes) {
+      if (!_items.any((i) => i.clothingType.trim().toLowerCase() == g.trim().toLowerCase())) {
+        return g;
+      }
+    }
+
+    return _garmentTypes.isNotEmpty ? _garmentTypes.first : 'Shirt';
+  }
+
   // ─── ADD / EDIT GARMENT MODAL (Full 24-box Measurement Grid + Details) ─────
   Future<void> _openGarmentEditor({OrderItemDraft? existingItem, int? index}) async {
     final bool isEditing = existingItem != null;
@@ -444,7 +491,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
       _garmentTypes = freshTypes;
     }
 
-    String tempType = existingItem?.clothingType ?? (_garmentTypes.isNotEmpty ? _garmentTypes.first : 'Shirt');
+    String tempType = existingItem?.clothingType ?? _suggestNextClothingType();
     if (!_garmentTypes.contains(tempType)) {
       _garmentTypes.add(tempType);
     }
@@ -482,64 +529,133 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
     Map<String, List<String>> allClothingNotes = await LocalStorageService.getClothingNotesMap();
     final ScrollController modalScrollCtrl = ScrollController();
 
+    Future<bool> confirmDiscardGarment() async {
+      final hasData = tempControllers.values.any((c) => c.text.trim().isNotEmpty) ||
+          tempPhotos.isNotEmpty ||
+          notesCtrl.text.trim().isNotEmpty;
+      if (!hasData) return true;
+
+      final res = await showDialog<bool>(
+        context: context,
+        builder: (dCtx) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: const Row(
+            children: [
+              Icon(Icons.warning_amber_rounded, color: Colors.orange, size: 28),
+              SizedBox(width: 8),
+              Text('Naap Chhodein?'),
+            ],
+          ),
+          content: const Text(
+            'Aapka bhara hua naap aur details save nahi hui hain. Kya aap sachme cancel karna chahte hain ya continue rakhna chahte hain?',
+            style: TextStyle(fontSize: 14),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dCtx, false),
+              child: const Text('Continue (Naap Me Raho)', style: TextStyle(fontWeight: FontWeight.bold)),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+              onPressed: () => Navigator.pop(dCtx, true),
+              child: const Text('Cancel (Chhodein)', style: TextStyle(color: Colors.white)),
+            ),
+          ],
+        ),
+      );
+      return res == true;
+    }
+
     if (!mounted) return;
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      isDismissible: false,
+      enableDrag: false,
       backgroundColor: Colors.transparent,
       builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setEditorState) {
-            final qtyVal = int.tryParse(qtyCtrl.text.trim()) ?? 1;
-            final priceVal = double.tryParse(priceCtrl.text.trim()) ?? 0.0;
-            final itemTotal = qtyVal * priceVal;
+        return PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, result) async {
+            if (didPop) return;
+            final shouldDiscard = await confirmDiscardGarment();
+            if (shouldDiscard && ctx.mounted) {
+              Navigator.pop(ctx);
+            }
+          },
+          child: StatefulBuilder(
+            builder: (ctx, setEditorState) {
+              final qtyVal = int.tryParse(qtyCtrl.text.trim()) ?? 1;
+              final priceVal = double.tryParse(priceCtrl.text.trim()) ?? 0.0;
+              final itemTotal = qtyVal * priceVal;
 
-            return Padding(
-              padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
-              child: Container(
-                height: MediaQuery.of(context).size.height * 0.92,
-                decoration: const BoxDecoration(
-                  color: Color(0xFFF8FAFC),
-                  borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-                ),
-                child: Column(
-                  children: [
-                    // Top Drag Handle & Title Bar
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              return Padding(
+                padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {
+                    if (activeBoxNum != null) {
+                      setEditorState(() => activeBoxNum = null);
+                    }
+                    FocusScope.of(context).unfocus();
+                  },
+                  child: Container(
+                    height: MediaQuery.of(context).size.height * 0.92,
                     decoration: const BoxDecoration(
-                      color: Color(0xFF0F172A),
+                      color: Color(0xFFF8FAFC),
                       borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
                     ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    child: Column(
                       children: [
-                        Row(
+                        // Top Drag Handle & Title Bar
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                        decoration: const BoxDecoration(
+                          color: Color(0xFF0F172A),
+                          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            const Icon(Icons.checkroom, color: Colors.white, size: 22),
-                            const SizedBox(width: 8),
-                            Text(
-                              isEditing ? 'Kapda Sudharein (Edit Garment)' : 'Naya Kapda Jodein (+ Add Garment)',
-                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
+                            Row(
+                              children: [
+                                const Icon(Icons.checkroom, color: Colors.white, size: 22),
+                                const SizedBox(width: 8),
+                                Text(
+                                  isEditing ? 'Kapda Sudharein (Edit Garment)' : 'Naya Kapda Jodein (+ Add Garment)',
+                                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
+                                ),
+                              ],
+                            ),
+                            IconButton(
+                              onPressed: () async {
+                                final shouldDiscard = await confirmDiscardGarment();
+                                if (shouldDiscard && ctx.mounted) {
+                                  Navigator.pop(ctx);
+                                }
+                              },
+                              icon: const Icon(Icons.close, color: Colors.white),
                             ),
                           ],
                         ),
-                        IconButton(
-                          onPressed: () => Navigator.pop(ctx),
-                          icon: const Icon(Icons.close, color: Colors.white),
-                        ),
-                      ],
-                    ),
-                  ),
+                      ),
 
-                  // Form Content Scrollable
-                  Expanded(
-                    child: SingleChildScrollView(
-                      controller: modalScrollCtrl,
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
+                      // Form Content Scrollable
+                      Expanded(
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {
+                            if (activeBoxNum != null) {
+                              setEditorState(() => activeBoxNum = null);
+                            }
+                            FocusScope.of(context).unfocus();
+                          },
+                          child: SingleChildScrollView(
+                            controller: modalScrollCtrl,
+                            padding: const EdgeInsets.all(16),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
                           // 1. Clothing Type & Pricing Row
                           Card(
                             elevation: 0,
@@ -998,6 +1114,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                       ),
                     ),
                   ),
+                ),
 
                   // Bottom Actions: Custom Keypad or Save Garment Button
                   if (activeBoxNum != null)
@@ -1150,12 +1267,14 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                 ],
               ),
             ),
-          );
-        },
+          ),
         );
       },
-    );
-  }
+    ),
+  );
+},
+);
+}
 
   // Duplicate Garment helper
   void _duplicateGarment(int index) {
@@ -1493,24 +1612,85 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
     }
   }
 
+  Future<bool> _confirmDiscardOrder() async {
+    final isDirty = _items.isNotEmpty ||
+        _customer != null ||
+        _advanceCtrl.text.trim().isNotEmpty ||
+        _orderNotesCtrl.text.trim().isNotEmpty ||
+        _discountCtrl.text.trim().isNotEmpty;
+
+    if (!isDirty) return true;
+
+    final discard = await showDialog<bool>(
+      context: context,
+      builder: (dCtx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Row(
+          children: [
+            Icon(Icons.warning_amber_rounded, color: Colors.orange, size: 28),
+            SizedBox(width: 8),
+            Text('Order Chhodein?'),
+          ],
+        ),
+        content: const Text(
+          'Aapka bhara hua order aur saare measurements cancel ho jayenge. Kya aap sachme bahar jana chahte hain ya continue rakhna chahte hain?',
+          style: TextStyle(fontSize: 14),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dCtx, false),
+            child: const Text('Continue (Order Me Raho)', style: TextStyle(fontWeight: FontWeight.bold)),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(dCtx, true),
+            child: const Text('Bahar Jayein (Cancel)', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+    return discard == true;
+  }
+
   @override
   Widget build(BuildContext context) {
     final titleText = _isEditMode
         ? 'Edit Order #${widget.editOrder!['order_number'] ?? widget.editOrder!['id']}'
         : (_nextBillNo.isNotEmpty ? 'Naya Order ($_nextBillNo)' : 'Naya Order Banayein');
 
-    return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
-      appBar: AppBar(
-        title: Text(titleText, style: const TextStyle(fontWeight: FontWeight.bold)),
-        backgroundColor: const Color(0xFF0F172A),
-        foregroundColor: Colors.white,
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) async {
+        if (didPop) return;
+        final shouldPop = await _confirmDiscardOrder();
+        if (shouldPop && mounted) {
+          Navigator.pop(context);
+        }
+      },
+      child: Scaffold(
+        backgroundColor: const Color(0xFFF8FAFC),
+        appBar: AppBar(
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back),
+            onPressed: () async {
+              final shouldPop = await _confirmDiscardOrder();
+              if (shouldPop && mounted) {
+                Navigator.pop(context);
+              }
+            },
+          ),
+          title: Text(titleText, style: const TextStyle(fontWeight: FontWeight.bold)),
+          backgroundColor: const Color(0xFF0F172A),
+          foregroundColor: Colors.white,
+        ),
+        body: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => FocusScope.of(context).unfocus(),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
             // ─── 1. CUSTOMER SELECTION CARD ────────────────────────────────
             Card(
               elevation: 0,
@@ -2097,6 +2277,8 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
           ],
         ),
       ),
-    );
-  }
+    ),
+  ),
+);
+}
 }
