@@ -406,6 +406,34 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
     }
   }
 
+  Future<void> _toggleCutting() async {
+    if (_order == null) return;
+    final bool nextCut = _order!['is_cut'] != true;
+    try {
+      await ApiService.updateOrderCutting(orderId: _resolvedOrderId, isCut: nextCut);
+      if (mounted) {
+        setState(() {
+          _order!['is_cut'] = nextCut;
+          _order!['cut_at'] = nextCut ? DateTime.now().toIso8601String() : null;
+        });
+        widget.onOrderUpdated?.call();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(nextCut ? 'Cutting Complete mark ho gaya!' : 'Cutting mark hata diya gaya.'),
+            backgroundColor: nextCut ? Colors.teal : Colors.blueGrey,
+            duration: const Duration(seconds: 1),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Failed to update cutting status: $e'), backgroundColor: Colors.red),
+        );
+      }
+    }
+  }
+
   // 3. DELIVER BUTTON WITH PAYMENT PROMPT
   void _handleDeliver() async {
     if (_order == null) return;
@@ -962,9 +990,61 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(billNo, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
-                        _buildStatusBadge(status),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (o['is_cut'] == true)
+                              Container(
+                                margin: const EdgeInsets.only(right: 6),
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                decoration: BoxDecoration(
+                                  color: Colors.teal.withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(color: Colors.teal.withValues(alpha: 0.4)),
+                                ),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.content_cut, size: 12, color: Colors.teal),
+                                    SizedBox(width: 4),
+                                    Text('Cut Done', style: TextStyle(color: Colors.teal, fontSize: 12, fontWeight: FontWeight.bold)),
+                                  ],
+                                ),
+                              ),
+                            _buildStatusBadge(status),
+                          ],
+                        ),
                       ],
                     ),
+                    if (status != 'DELIVERED' && status != 'CANCELLED') ...[
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: double.infinity,
+                        child: o['is_cut'] == true
+                            ? ElevatedButton.icon(
+                                icon: const Icon(Icons.content_cut, size: 16, color: Colors.white),
+                                label: const Text('Cutting Complete ✓ (Tap to Undo)',
+                                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: Colors.teal,
+                                  padding: const EdgeInsets.symmetric(vertical: 10),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                ),
+                                onPressed: _toggleCutting,
+                              )
+                            : OutlinedButton.icon(
+                                icon: const Icon(Icons.content_cut, size: 16, color: Colors.teal),
+                                label: const Text('Mark Cutting Complete',
+                                    style: TextStyle(color: Colors.teal, fontWeight: FontWeight.bold, fontSize: 13)),
+                                style: OutlinedButton.styleFrom(
+                                  side: const BorderSide(color: Colors.teal, width: 1.5),
+                                  padding: const EdgeInsets.symmetric(vertical: 10),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                ),
+                                onPressed: _toggleCutting,
+                              ),
+                      ),
+                    ],
                     const Divider(height: 20),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,

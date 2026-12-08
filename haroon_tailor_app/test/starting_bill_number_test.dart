@@ -128,5 +128,30 @@ void main() {
     expect(reloaded['Pant'], equals(450.0));
     expect(reloaded['Sadri'], equals(900.0));
   });
+
+  test('Cutting Complete flag toggles is_cut without changing order status', () async {
+    final order = await LocalStorageService.saveOrderOffline({
+      'customer_name': 'Cutting Test Customer',
+      'items': [],
+      'total_amount': 800.0,
+    });
+    final int orderId = order['id'] as int;
+    expect(order['is_cut'], isNot(true));
+
+    await LocalStorageService.updateOrderCuttingOffline(orderId: orderId, isCut: true);
+    final ordersAfterCut = await LocalStorageService.getCachedOrders();
+    expect(ordersAfterCut, isNotNull);
+    final cutOrder = ordersAfterCut!.firstWhere((o) => o['id'] == orderId);
+    expect(cutOrder['is_cut'], isTrue);
+    expect(cutOrder['cut_at'], isNotNull);
+    expect(cutOrder['status'], equals('NEW'));
+
+    await LocalStorageService.updateOrderCuttingOffline(orderId: orderId, isCut: false);
+    final ordersAfterUndo = await LocalStorageService.getCachedOrders();
+    final undoOrder = ordersAfterUndo!.firstWhere((o) => o['id'] == orderId);
+    expect(undoOrder['is_cut'], isFalse);
+    expect(undoOrder['cut_at'], isNull);
+    expect(undoOrder['status'], equals('NEW'));
+  });
 }
 

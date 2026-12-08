@@ -823,6 +823,68 @@ class LocalStorageService {
     };
   }
 
+  static Future<Map<String, dynamic>> updateOrderCuttingOffline({
+    required int orderId,
+    required bool isCut,
+  }) async {
+    final cached = (await getCachedOrders()) ?? [];
+    final List<dynamic> orders = List<dynamic>.from(cached);
+    int index = orders.indexWhere((o) => orderMatchesId(o, orderId));
+
+    Map<String, dynamic>? targetOrder;
+    if (index >= 0 && orders[index] is Map) {
+      targetOrder = Map<String, dynamic>.from(orders[index] as Map);
+    } else {
+      final details = await getCachedOrderDetails(orderId);
+      if (details != null && details.isNotEmpty) {
+        targetOrder = Map<String, dynamic>.from(details);
+        final bNo = (targetOrder['order_number'] ?? '').toString();
+        if (bNo.isNotEmpty) {
+          index = orders.indexWhere((o) => o is Map && (o['order_number'] ?? '').toString() == bNo);
+        }
+      }
+    }
+
+    if (targetOrder != null) {
+      targetOrder['is_cut'] = isCut;
+      targetOrder['cut_at'] = isCut ? DateTime.now().toIso8601String() : null;
+      targetOrder['updated_at'] = DateTime.now().toIso8601String();
+
+      bool updatedAny = false;
+      final billNumStr = (targetOrder['order_number'] ?? '').toString().trim();
+      for (int i = 0; i < orders.length; i++) {
+        if (orders[i] is Map) {
+          final oMap = orders[i] as Map;
+          final oBNo = (oMap['order_number'] ?? '').toString().trim();
+          if (orderMatchesId(oMap, orderId) || (billNumStr.isNotEmpty && oBNo.isNotEmpty && oBNo == billNumStr)) {
+            orders[i] = targetOrder;
+            updatedAny = true;
+          }
+        }
+      }
+      if (!updatedAny) {
+        orders.insert(0, targetOrder);
+      }
+      await saveOrders(orders);
+
+      await saveOrderDetails(orderId, targetOrder);
+      final altId = int.tryParse((targetOrder['id'] ?? '').toString());
+      if (altId != null && altId > 0 && altId != orderId) {
+        await saveOrderDetails(altId, targetOrder);
+      }
+      final bNoDigits = int.tryParse(RegExp(r'\d+').allMatches(billNumStr).lastOrNull?.group(0) ?? '');
+      if (bNoDigits != null && bNoDigits > 0 && bNoDigits != orderId && bNoDigits != altId) {
+        await saveOrderDetails(bNoDigits, targetOrder);
+      }
+    }
+
+    return {
+      'status': 'success',
+      'order_id': orderId,
+      'is_cut': isCut,
+    };
+  }
+
   static Future<void> deleteOrderOffline(int orderId) async {
     final cached = (await getCachedOrders()) ?? [];
     final List<dynamic> orders = List<dynamic>.from(cached);

@@ -355,6 +355,16 @@ class DeliveriesScreenState extends State<DeliveriesScreen> {
               decoration: InputDecoration(
                 hintText: 'Search deliveries by customer, bill no...',
                 prefixIcon: const Icon(Icons.search),
+                suffixIcon: _searchCtrl.text.isNotEmpty
+                    ? IconButton(
+                        icon: const Icon(Icons.close, color: Colors.grey),
+                        tooltip: 'Clear search',
+                        onPressed: () {
+                          _searchCtrl.clear();
+                          setState(_filterList);
+                        },
+                      )
+                    : null,
                 filled: true,
                 fillColor: Colors.white,
                 contentPadding: const EdgeInsets.symmetric(vertical: 10),

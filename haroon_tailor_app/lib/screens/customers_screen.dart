@@ -670,6 +670,16 @@ class CustomersScreenState extends State<CustomersScreen> {
                 hintText: 'Search by name or mobile number...',
                 hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.6)),
                 prefixIcon: const Icon(Icons.search, color: Colors.white70),
+                suffixIcon: _searchCtrl.text.isNotEmpty
+                    ? IconButton(
+                        icon: const Icon(Icons.close, color: Colors.white70),
+                        tooltip: 'Clear search',
+                        onPressed: () {
+                          _searchCtrl.clear();
+                          _onSearch('');
+                        },
+                      )
+                    : null,
                 filled: true,
                 fillColor: Colors.white.withValues(alpha: 0.12),
                 contentPadding: const EdgeInsets.symmetric(horizontal: 16),

@@ -468,6 +468,16 @@ class ApiService {
     return localResult;
   }
 
+  static Future<Map<String, dynamic>> updateOrderCutting({
+    required int orderId,
+    required bool isCut,
+  }) async {
+    return await LocalStorageService.updateOrderCuttingOffline(
+      orderId: orderId,
+      isCut: isCut,
+    );
+  }
+
   static Future<Map<String, dynamic>> updateShopSettings(Map<String, dynamic> settings) async {
     try {
       final res = await dispatch('update_settings', settings);

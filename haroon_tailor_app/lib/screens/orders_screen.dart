@@ -131,6 +131,10 @@ class OrdersScreenState extends State<OrdersScreen> {
         return status != 'DELIVERED' && status != 'STITCHING_COMPLETE' && status != 'CANCELLED';
       }).length;
 
+  int get _cuttingCompleteCount => _allOrders.where((o) {
+        return o is Map && o['is_cut'] == true;
+      }).length;
+
   DeliveryAlertInfo? _getDeliveryAlert(Map o) {
     final status = (o['status'] ?? '').toString();
     if (status == 'DELIVERED' || status == 'CANCELLED' || status == 'STITCHING_COMPLETE') {
@@ -210,6 +214,8 @@ class OrdersScreenState extends State<OrdersScreen> {
             status != 'DELIVERED' &&
             status != 'STITCHING_COMPLETE' &&
             status != 'CANCELLED';
+      } else if (_selectedStatus == 'CUTTING_COMPLETE') {
+        matchesStatus = o is Map && o['is_cut'] == true;
       } else if (_selectedStatus == 'DELIVERED') {
         matchesStatus = status == 'DELIVERED';
       } else if (_selectedStatus == 'ALL') {
@@ -587,6 +593,39 @@ class OrdersScreenState extends State<OrdersScreen> {
     }
   }
 
+  Future<void> _toggleCutting(Map o) async {
+    final orderId = _resolveOrderId(o);
+    final bool nextCut = o['is_cut'] != true;
+    try {
+      await ApiService.updateOrderCutting(orderId: orderId, isCut: nextCut);
+      if (mounted) {
+        setState(() {
+          final idx = _allOrders.indexWhere((item) => _resolveOrderId(item) == orderId);
+          if (idx >= 0 && _allOrders[idx] is Map) {
+            final updated = Map<String, dynamic>.from(_allOrders[idx] as Map);
+            updated['is_cut'] = nextCut;
+            updated['cut_at'] = nextCut ? DateTime.now().toIso8601String() : null;
+            _allOrders[idx] = updated;
+          }
+          _applyFilter();
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(nextCut ? 'Cutting Complete mark ho gaya!' : 'Cutting mark hata diya gaya.'),
+            backgroundColor: nextCut ? Colors.teal : Colors.blueGrey,
+            duration: const Duration(seconds: 1),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red),
+        );
+      }
+    }
+  }
+
   void _deleteOrder(Map<String, dynamic> order) async {
     final orderId = _resolveOrderId(order);
     final billNo = order['order_number'] ?? '';
@@ -677,6 +716,16 @@ class OrdersScreenState extends State<OrdersScreen> {
               decoration: InputDecoration(
                 hintText: 'Search order number, customer name...',
                 prefixIcon: const Icon(Icons.search),
+                suffixIcon: _searchCtrl.text.isNotEmpty
+                    ? IconButton(
+                        icon: const Icon(Icons.close, color: Colors.grey),
+                        tooltip: 'Clear search',
+                        onPressed: () {
+                          _searchCtrl.clear();
+                          setState(_applyFilter);
+                        },
+                      )
+                    : null,
                 filled: true,
                 fillColor: Colors.white,
                 contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 0),
@@ -697,6 +746,7 @@ class OrdersScreenState extends State<OrdersScreen> {
               children: [
                 _buildFilterChip('ALL', 'All Orders'),
                 _buildFilterChip('INCOMPLETE', 'Incomplete Orders', count: _incompleteCount),
+                _buildFilterChip('CUTTING_COMPLETE', 'Cutting Complete', count: _cuttingCompleteCount),
                 _buildFilterChip('PARTIALLY_COMPLETE', 'Partially Complete'),
                 _buildFilterChip('DELIVERED', 'Delivered'),
               ],
@@ -826,20 +876,50 @@ class OrdersScreenState extends State<OrdersScreen> {
                                             billNo,
                                             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Color(0xFF0F172A)),
                                           ),
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                            decoration: BoxDecoration(
-                                              color: _getStatusColor(status).withValues(alpha: 0.1),
-                                              borderRadius: BorderRadius.circular(20),
-                                            ),
-                                            child: Text(
-                                              status.replaceAll('_', ' '),
-                                              style: TextStyle(
-                                                color: _getStatusColor(status),
-                                                fontSize: 11,
-                                                fontWeight: FontWeight.bold,
+                                          Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              if (o['is_cut'] == true)
+                                                Container(
+                                                  margin: const EdgeInsets.only(right: 6),
+                                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                                  decoration: BoxDecoration(
+                                                    color: Colors.teal.withValues(alpha: 0.12),
+                                                    borderRadius: BorderRadius.circular(20),
+                                                    border: Border.all(color: Colors.teal.withValues(alpha: 0.4)),
+                                                  ),
+                                                  child: const Row(
+                                                    mainAxisSize: MainAxisSize.min,
+                                                    children: [
+                                                      Icon(Icons.content_cut, size: 11, color: Colors.teal),
+                                                      SizedBox(width: 4),
+                                                      Text(
+                                                        'Cut Done',
+                                                        style: TextStyle(
+                                                          color: Colors.teal,
+                                                          fontSize: 11,
+                                                          fontWeight: FontWeight.bold,
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                              Container(
+                                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                                decoration: BoxDecoration(
+                                                  color: _getStatusColor(status).withValues(alpha: 0.1),
+                                                  borderRadius: BorderRadius.circular(20),
+                                                ),
+                                                child: Text(
+                                                  status.replaceAll('_', ' '),
+                                                  style: TextStyle(
+                                                    color: _getStatusColor(status),
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.bold,
+                                                  ),
+                                                ),
                                               ),
-                                            ),
+                                            ],
                                           ),
                                         ],
                                       ),
@@ -918,6 +998,39 @@ class OrdersScreenState extends State<OrdersScreen> {
                                                 tooltip: 'Send WhatsApp Reminder',
                                                 onPressed: () => _shareWhatsAppReminder(o),
                                               ),
+
+                                              // 1-Tap Cutting Complete Toggle
+                                              if (status != 'DELIVERED' && status != 'CANCELLED')
+                                                Padding(
+                                                  padding: const EdgeInsets.only(right: 6),
+                                                  child: o['is_cut'] == true
+                                                      ? ElevatedButton.icon(
+                                                          icon: const Icon(Icons.content_cut, size: 12, color: Colors.white),
+                                                          label: const Text('Cut Done',
+                                                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white)),
+                                                          style: ElevatedButton.styleFrom(
+                                                            backgroundColor: Colors.teal,
+                                                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                                            minimumSize: Size.zero,
+                                                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                                                          ),
+                                                          onPressed: () => _toggleCutting(o),
+                                                        )
+                                                      : OutlinedButton.icon(
+                                                          icon: const Icon(Icons.content_cut, size: 12, color: Colors.teal),
+                                                          label: const Text('Cut',
+                                                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.teal)),
+                                                          style: OutlinedButton.styleFrom(
+                                                            side: const BorderSide(color: Colors.teal),
+                                                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                                            minimumSize: Size.zero,
+                                                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                                                          ),
+                                                          onPressed: () => _toggleCutting(o),
+                                                        ),
+                                                ),
 
                                               // Partial Button with Checkbox modal (Point 1)
                                               if (status != 'STITCHING_COMPLETE' && status != 'DELIVERED')
@@ -1061,7 +1174,13 @@ class OrdersScreenState extends State<OrdersScreen> {
                 size: 16,
                 color: isSelected ? Colors.amberAccent : const Color(0xFFD97706),
               )
-            : null,
+            : (value == 'CUTTING_COMPLETE'
+                ? Icon(
+                    Icons.content_cut,
+                    size: 15,
+                    color: isSelected ? Colors.tealAccent : Colors.teal,
+                  )
+                : null),
         label: Text(displayLabel),
         selected: isSelected,
         selectedColor: const Color(0xFF0F172A),

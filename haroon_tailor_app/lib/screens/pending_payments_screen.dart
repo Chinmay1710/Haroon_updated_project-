@@ -690,6 +690,16 @@ class _PendingPaymentsScreenState extends State<PendingPaymentsScreen> {
               decoration: InputDecoration(
                 hintText: 'Search customer name, bill no, phone...',
                 prefixIcon: const Icon(Icons.search),
+                suffixIcon: _searchCtrl.text.isNotEmpty
+                    ? IconButton(
+                        icon: const Icon(Icons.close, color: Colors.grey),
+                        tooltip: 'Clear search',
+                        onPressed: () {
+                          _searchCtrl.clear();
+                          setState(_filterList);
+                        },
+                      )
+                    : null,
                 filled: true,
                 fillColor: Colors.white,
                 contentPadding: const EdgeInsets.symmetric(vertical: 10),
