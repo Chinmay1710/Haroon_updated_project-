@@ -132,7 +132,9 @@ class OrdersScreenState extends State<OrdersScreen> {
       }).length;
 
   int get _cuttingCompleteCount => _allOrders.where((o) {
-        return o is Map && o['is_cut'] == true;
+        if (o is! Map || o['is_cut'] != true) return false;
+        final status = (o['status'] ?? '').toString();
+        return status != 'STITCHING_COMPLETE' && status != 'DELIVERED' && status != 'CANCELLED';
       }).length;
 
   DeliveryAlertInfo? _getDeliveryAlert(Map o) {
@@ -215,7 +217,11 @@ class OrdersScreenState extends State<OrdersScreen> {
             status != 'STITCHING_COMPLETE' &&
             status != 'CANCELLED';
       } else if (_selectedStatus == 'CUTTING_COMPLETE') {
-        matchesStatus = o is Map && o['is_cut'] == true;
+        matchesStatus = o is Map &&
+            o['is_cut'] == true &&
+            status != 'STITCHING_COMPLETE' &&
+            status != 'DELIVERED' &&
+            status != 'CANCELLED';
       } else if (_selectedStatus == 'DELIVERED') {
         matchesStatus = status == 'DELIVERED';
       } else if (_selectedStatus == 'ALL') {
@@ -879,10 +885,15 @@ class OrdersScreenState extends State<OrdersScreen> {
                                           Row(
                                             mainAxisSize: MainAxisSize.min,
                                             children: [
-                                              if (o['is_cut'] == true)
+                                              if (o['is_cut'] == true &&
+                                                  status != 'STITCHING_COMPLETE' &&
+                                                  status != 'DELIVERED' &&
+                                                  status != 'CANCELLED')
                                                 Container(
-                                                  margin: const EdgeInsets.only(right: 6),
-                                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                                  margin: EdgeInsets.only(
+                                                    right: (status == 'NEW' || status == 'INCOMPLETE' || status.isEmpty) ? 0 : 6,
+                                                  ),
+                                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                                                   decoration: BoxDecoration(
                                                     color: Colors.teal.withValues(alpha: 0.12),
                                                     borderRadius: BorderRadius.circular(20),
@@ -904,21 +915,23 @@ class OrdersScreenState extends State<OrdersScreen> {
                                                     ],
                                                   ),
                                                 ),
-                                              Container(
-                                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                                decoration: BoxDecoration(
-                                                  color: _getStatusColor(status).withValues(alpha: 0.1),
-                                                  borderRadius: BorderRadius.circular(20),
-                                                ),
-                                                child: Text(
-                                                  status.replaceAll('_', ' '),
-                                                  style: TextStyle(
-                                                    color: _getStatusColor(status),
-                                                    fontSize: 11,
-                                                    fontWeight: FontWeight.bold,
+                                              if (!(o['is_cut'] == true &&
+                                                  (status == 'NEW' || status == 'INCOMPLETE' || status.isEmpty)))
+                                                Container(
+                                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                                  decoration: BoxDecoration(
+                                                    color: _getStatusColor(status).withValues(alpha: 0.1),
+                                                    borderRadius: BorderRadius.circular(20),
+                                                  ),
+                                                  child: Text(
+                                                    status.replaceAll('_', ' '),
+                                                    style: TextStyle(
+                                                      color: _getStatusColor(status),
+                                                      fontSize: 11,
+                                                      fontWeight: FontWeight.bold,
+                                                    ),
                                                   ),
                                                 ),
-                                              ),
                                             ],
                                           ),
                                         ],

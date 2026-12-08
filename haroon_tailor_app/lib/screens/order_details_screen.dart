@@ -993,10 +993,15 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            if (o['is_cut'] == true)
+                            if (o['is_cut'] == true &&
+                                status != 'STITCHING_COMPLETE' &&
+                                status != 'DELIVERED' &&
+                                status != 'CANCELLED')
                               Container(
-                                margin: const EdgeInsets.only(right: 6),
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                margin: EdgeInsets.only(
+                                  right: (status == 'NEW' || status == 'INCOMPLETE' || status.isEmpty) ? 0 : 6,
+                                ),
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
                                 decoration: BoxDecoration(
                                   color: Colors.teal.withValues(alpha: 0.12),
                                   borderRadius: BorderRadius.circular(20),
@@ -1011,7 +1016,9 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                                   ],
                                 ),
                               ),
-                            _buildStatusBadge(status),
+                            if (!(o['is_cut'] == true &&
+                                (status == 'NEW' || status == 'INCOMPLETE' || status.isEmpty)))
+                              _buildStatusBadge(status),
                           ],
                         ),
                       ],
