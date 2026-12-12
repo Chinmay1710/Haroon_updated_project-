@@ -409,6 +409,39 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
   Future<void> _toggleCutting() async {
     if (_order == null) return;
     final bool nextCut = _order!['is_cut'] != true;
+
+    if (!nextCut) {
+      final confirm = await showDialog<bool>(
+        context: context,
+        builder: (dCtx) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: const Row(
+            children: [
+              Icon(Icons.content_cut, color: Colors.orange, size: 24),
+              SizedBox(width: 8),
+              Text('Cutting Reverse Karein?'),
+            ],
+          ),
+          content: const Text(
+            'Kya aap sachme is order ka Cutting Complete mark reverse (hatana) chahte hain?',
+            style: TextStyle(fontSize: 14),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dCtx, false),
+              child: const Text('Nahi (Cancel)'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+              onPressed: () => Navigator.pop(dCtx, true),
+              child: const Text('Haan, Reverse Karein', style: TextStyle(color: Colors.white)),
+            ),
+          ],
+        ),
+      );
+      if (confirm != true) return;
+    }
+
     try {
       await ApiService.updateOrderCutting(orderId: _resolvedOrderId, isCut: nextCut);
       if (mounted) {

@@ -91,12 +91,27 @@ class OrdersScreenState extends State<OrdersScreen> {
     _loadOrders();
   }
 
+  List<dynamic> _deduplicateOrders(List<dynamic> rawOrders) {
+    final seen = <String>{};
+    final result = <dynamic>[];
+    for (final o in rawOrders) {
+      if (o is! Map) continue;
+      final billNo = (o['order_number'] ?? '').toString().trim().toLowerCase();
+      final id = _resolveOrderId(o);
+      final key = billNo.isNotEmpty ? 'bill:$billNo' : 'id:$id';
+      if (seen.add(key)) {
+        result.add(o);
+      }
+    }
+    return result;
+  }
+
   Future<void> _loadOrders({bool showLoading = true}) async {
     // 1. Instant local cache load (0 milliseconds delay!)
     final cached = await LocalStorageService.getCachedOrders();
     if (cached != null && mounted) {
       setState(() {
-        _allOrders = cached;
+        _allOrders = _deduplicateOrders(cached);
         _applyFilter();
         _isLoading = false;
       });
@@ -109,7 +124,7 @@ class OrdersScreenState extends State<OrdersScreen> {
       final orders = await ApiService.getAllOrders();
       if (mounted) {
         setState(() {
-          _allOrders = orders;
+          _allOrders = _deduplicateOrders(orders);
           _applyFilter();
           _isLoading = false;
         });
@@ -251,6 +266,7 @@ class OrdersScreenState extends State<OrdersScreen> {
       }
       return true;
     }).toList();
+    _filteredOrders = _deduplicateOrders(_filteredOrders);
 
     // Sort logic:
     // Incomplete orders: nearest delivery date first (earliest / overdue delivery date at top)
@@ -615,6 +631,39 @@ class OrdersScreenState extends State<OrdersScreen> {
   Future<void> _toggleCutting(Map o) async {
     final orderId = _resolveOrderId(o);
     final bool nextCut = o['is_cut'] != true;
+
+    if (!nextCut) {
+      final confirm = await showDialog<bool>(
+        context: context,
+        builder: (dCtx) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: const Row(
+            children: [
+              Icon(Icons.content_cut, color: Colors.orange, size: 24),
+              SizedBox(width: 8),
+              Text('Cutting Reverse Karein?'),
+            ],
+          ),
+          content: const Text(
+            'Kya aap sachme is order ka Cutting Complete mark reverse (hatana) chahte hain?',
+            style: TextStyle(fontSize: 14),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dCtx, false),
+              child: const Text('Nahi (Cancel)'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+              onPressed: () => Navigator.pop(dCtx, true),
+              child: const Text('Haan, Reverse Karein', style: TextStyle(color: Colors.white)),
+            ),
+          ],
+        ),
+      );
+      if (confirm != true) return;
+    }
+
     try {
       await ApiService.updateOrderCutting(orderId: orderId, isCut: nextCut);
       if (mounted) {

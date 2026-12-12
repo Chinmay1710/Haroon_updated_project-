@@ -766,13 +766,18 @@ class LocalStorageService {
 
       bool updatedAny = false;
       final billNumStr = (targetOrder['order_number'] ?? '').toString().trim();
-      for (int i = 0; i < orders.length; i++) {
+      for (int i = orders.length - 1; i >= 0; i--) {
         if (orders[i] is Map) {
           final oMap = orders[i] as Map;
           final oBNo = (oMap['order_number'] ?? '').toString().trim();
           if (orderMatchesId(oMap, orderId) || (billNumStr.isNotEmpty && oBNo.isNotEmpty && oBNo == billNumStr)) {
-            orders[i] = targetOrder;
-            updatedAny = true;
+            if (!updatedAny) {
+              orders[i] = targetOrder;
+              updatedAny = true;
+            } else {
+              // Remove duplicate copy of the same order
+              orders.removeAt(i);
+            }
           }
         }
       }
@@ -852,13 +857,18 @@ class LocalStorageService {
 
       bool updatedAny = false;
       final billNumStr = (targetOrder['order_number'] ?? '').toString().trim();
-      for (int i = 0; i < orders.length; i++) {
+      for (int i = orders.length - 1; i >= 0; i--) {
         if (orders[i] is Map) {
           final oMap = orders[i] as Map;
           final oBNo = (oMap['order_number'] ?? '').toString().trim();
           if (orderMatchesId(oMap, orderId) || (billNumStr.isNotEmpty && oBNo.isNotEmpty && oBNo == billNumStr)) {
-            orders[i] = targetOrder;
-            updatedAny = true;
+            if (!updatedAny) {
+              orders[i] = targetOrder;
+              updatedAny = true;
+            } else {
+              // Remove duplicate copy of the same order
+              orders.removeAt(i);
+            }
           }
         }
       }
@@ -945,13 +955,18 @@ class LocalStorageService {
 
       bool updatedAny = false;
       final billNumStr = (targetOrder['order_number'] ?? '').toString().trim();
-      for (int i = 0; i < orders.length; i++) {
+      for (int i = orders.length - 1; i >= 0; i--) {
         if (orders[i] is Map) {
           final oMap = orders[i] as Map;
           final oBNo = (oMap['order_number'] ?? '').toString().trim();
           if (orderMatchesId(oMap, orderId) || (billNumStr.isNotEmpty && oBNo.isNotEmpty && oBNo == billNumStr)) {
-            orders[i] = targetOrder;
-            updatedAny = true;
+            if (!updatedAny) {
+              orders[i] = targetOrder;
+              updatedAny = true;
+            } else {
+              // Remove duplicate copy of the same order
+              orders.removeAt(i);
+            }
           }
         }
       }
