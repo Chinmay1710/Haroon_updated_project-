@@ -137,6 +137,19 @@ class OrdersScreenState extends State<OrdersScreen> {
         return status != 'STITCHING_COMPLETE' && status != 'DELIVERED' && status != 'CANCELLED';
       }).length;
 
+  String _formatCutDate(dynamic cutAt) {
+    if (cutAt == null) return '';
+    final str = cutAt.toString().trim();
+    if (str.isEmpty) return '';
+    final dt = DateTime.tryParse(str);
+    if (dt == null) return '';
+    final d = dt.toLocal();
+    final dd = d.day.toString().padLeft(2, '0');
+    final mm = d.month.toString().padLeft(2, '0');
+    final yy = (d.year % 100).toString().padLeft(2, '0');
+    return '$dd/$mm/$yy';
+  }
+
   DeliveryAlertInfo? _getDeliveryAlert(Map o) {
     final status = (o['status'] ?? '').toString();
     if (status == 'DELIVERED' || status == 'CANCELLED' || status == 'STITCHING_COMPLETE') {
@@ -899,14 +912,16 @@ class OrdersScreenState extends State<OrdersScreen> {
                                                     borderRadius: BorderRadius.circular(20),
                                                     border: Border.all(color: Colors.teal.withValues(alpha: 0.4)),
                                                   ),
-                                                  child: const Row(
+                                                  child: Row(
                                                     mainAxisSize: MainAxisSize.min,
                                                     children: [
-                                                      Icon(Icons.content_cut, size: 11, color: Colors.teal),
-                                                      SizedBox(width: 4),
+                                                      const Icon(Icons.content_cut, size: 11, color: Colors.teal),
+                                                      const SizedBox(width: 4),
                                                       Text(
-                                                        'Cut Done',
-                                                        style: TextStyle(
+                                                        _formatCutDate(o['cut_at']).isNotEmpty
+                                                            ? 'Cut Done (${_formatCutDate(o['cut_at'])})'
+                                                            : 'Cut Done',
+                                                        style: const TextStyle(
                                                           color: Colors.teal,
                                                           fontSize: 11,
                                                           fontWeight: FontWeight.bold,

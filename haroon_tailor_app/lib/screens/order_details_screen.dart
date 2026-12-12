@@ -791,6 +791,19 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
 
 
 
+  String _formatCutDate(dynamic cutAt) {
+    if (cutAt == null) return '';
+    final str = cutAt.toString().trim();
+    if (str.isEmpty) return '';
+    final dt = DateTime.tryParse(str);
+    if (dt == null) return '';
+    final d = dt.toLocal();
+    final dd = d.day.toString().padLeft(2, '0');
+    final mm = d.month.toString().padLeft(2, '0');
+    final yy = (d.year % 100).toString().padLeft(2, '0');
+    return '$dd/$mm/$yy';
+  }
+
   Color _getStatusColor(String status) {
     switch (status) {
       case 'DELIVERED':
@@ -1007,12 +1020,17 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                                   borderRadius: BorderRadius.circular(20),
                                   border: Border.all(color: Colors.teal.withValues(alpha: 0.4)),
                                 ),
-                                child: const Row(
+                                child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Icon(Icons.content_cut, size: 12, color: Colors.teal),
-                                    SizedBox(width: 4),
-                                    Text('Cut Done', style: TextStyle(color: Colors.teal, fontSize: 12, fontWeight: FontWeight.bold)),
+                                    const Icon(Icons.content_cut, size: 12, color: Colors.teal),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      _formatCutDate(o['cut_at']).isNotEmpty
+                                          ? 'Cut Done (${_formatCutDate(o['cut_at'])})'
+                                          : 'Cut Done',
+                                      style: const TextStyle(color: Colors.teal, fontSize: 12, fontWeight: FontWeight.bold),
+                                    ),
                                   ],
                                 ),
                               ),
@@ -1030,8 +1048,11 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                         child: o['is_cut'] == true
                             ? ElevatedButton.icon(
                                 icon: const Icon(Icons.content_cut, size: 16, color: Colors.white),
-                                label: const Text('Cutting Complete ✓ (Tap to Undo)',
-                                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
+                                label: Text(
+                                    _formatCutDate(o['cut_at']).isNotEmpty
+                                        ? 'Cutting Complete ✓ (${_formatCutDate(o['cut_at'])}) • Tap to Undo'
+                                        : 'Cutting Complete ✓ (Tap to Undo)',
+                                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: Colors.teal,
                                   padding: const EdgeInsets.symmetric(vertical: 10),
@@ -1334,6 +1355,24 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                         Text(currency.format(o['total_amount'] ?? 0), style: const TextStyle(fontWeight: FontWeight.bold)),
                       ],
                     ),
+                    if ((o['extra_charges'] ?? 0) > 0) ...[
+                      const SizedBox(height: 6),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              (o['extra_charges_reason'] ?? '').toString().trim().isNotEmpty
+                                  ? 'Extra Charges (${o['extra_charges_reason']}):'
+                                  : 'Extra Charges:',
+                              style: const TextStyle(color: Colors.blueGrey),
+                            ),
+                          ),
+                          Text('+ ${currency.format(o['extra_charges'])}',
+                              style: const TextStyle(color: Colors.blueGrey, fontWeight: FontWeight.bold)),
+                        ],
+                      ),
+                    ],
                     if ((o['discount'] ?? 0) > 0) ...[
                       const SizedBox(height: 6),
                       Row(

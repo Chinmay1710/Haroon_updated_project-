@@ -101,6 +101,8 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
   final TextEditingController _orderNotesCtrl = TextEditingController();
   final TextEditingController _advanceCtrl = TextEditingController();
   final TextEditingController _discountCtrl = TextEditingController();
+  final TextEditingController _extraChargesCtrl = TextEditingController();
+  final TextEditingController _extraChargesReasonCtrl = TextEditingController();
 
   DateTime _deliveryDate = DateTime.now().add(const Duration(days: 7));
   bool _sendWhatsapp = true;
@@ -311,6 +313,17 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
       _discountCtrl.text = disc == disc.toInt() ? disc.toInt().toString() : disc.toString();
     }
 
+    final extra = (o['extra_charges'] as num?)?.toDouble() ??
+        double.tryParse((o['extra_charges'] ?? '').toString()) ??
+        0.0;
+    if (extra > 0) {
+      _extraChargesCtrl.text = extra == extra.toInt() ? extra.toInt().toString() : extra.toString();
+    }
+    final extraReason = (o['extra_charges_reason'] ?? '').toString().trim();
+    if (extraReason.isNotEmpty) {
+      _extraChargesReasonCtrl.text = extraReason;
+    }
+
     // 5. Garment Items
     dynamic itemsSource = o['items'];
     if (itemsSource is! List || itemsSource.isEmpty) {
@@ -382,6 +395,8 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
     _orderNotesCtrl.dispose();
     _advanceCtrl.dispose();
     _discountCtrl.dispose();
+    _extraChargesCtrl.dispose();
+    _extraChargesReasonCtrl.dispose();
     super.dispose();
   }
 
@@ -400,8 +415,9 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
   }
 
   double get _subtotal => _items.fold(0.0, (sum, i) => sum + i.total);
+  double get _extraCharges => double.tryParse(_extraChargesCtrl.text.trim()) ?? 0.0;
   double get _discount => double.tryParse(_discountCtrl.text.trim()) ?? 0.0;
-  double get _totalAmount => (_subtotal - _discount).clamp(0.0, double.infinity);
+  double get _totalAmount => (_subtotal + _extraCharges - _discount).clamp(0.0, double.infinity);
   double get _advance => double.tryParse(_advanceCtrl.text.trim()) ?? 0.0;
   double get _remainingBalance => (_totalAmount - _advance);
 
@@ -1493,6 +1509,8 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
           'advance': _advance,
           'advance_amount': _advance,
           'discount': _discount,
+          'extra_charges': _extraCharges,
+          'extra_charges_reason': _extraChargesReasonCtrl.text.trim(),
           'remaining_amount': _remainingBalance < 0 ? 0.0 : _remainingBalance,
           'notes': _orderNotesCtrl.text.trim(),
           'special_instructions': _orderNotesCtrl.text.trim(),
@@ -1546,6 +1564,8 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
           'advance': _advance,
           'advance_amount': _advance,
           'discount': _discount,
+          'extra_charges': _extraCharges,
+          'extra_charges_reason': _extraChargesReasonCtrl.text.trim(),
           'notes': _orderNotesCtrl.text.trim(),
           'special_instructions': _orderNotesCtrl.text.trim(),
           if (_nextBillNo.isNotEmpty) 'order_number': _nextBillNo,
@@ -2105,6 +2125,41 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                     ),
                     const SizedBox(height: 12),
 
+                    // Extra Charges & Reason
+                    Row(
+                      children: [
+                        Expanded(
+                          flex: 2,
+                          child: TextFormField(
+                            controller: _extraChargesCtrl,
+                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            inputFormatters: [
+                              FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*')),
+                            ],
+                            decoration: InputDecoration(
+                              labelText: 'Extra Charges',
+                              prefixText: 'Rs. ',
+                              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                            onChanged: (_) => setState(() {}),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          flex: 3,
+                          child: TextFormField(
+                            controller: _extraChargesReasonCtrl,
+                            decoration: InputDecoration(
+                              labelText: 'Extra Charges Reason',
+                              hintText: 'Jaise: Urgent, Astar, Design...',
+                              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+
                     // Discount & Advance inputs
                     Row(
                       children: [
@@ -2206,7 +2261,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                       ),
                       title: const Text('Delivery Date', style: TextStyle(fontSize: 13, color: Colors.grey)),
                       subtitle: Text(
-                        DateFormat('dd MMMM yyyy (EEEE)').format(_deliveryDate),
+                        DateFormat('dd/MM/yy').format(_deliveryDate),
                         style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                       ),
                       trailing: ElevatedButton(

@@ -338,26 +338,7 @@ class _StitchingSlipPrintScreenState extends State<StitchingSlipPrintScreen> {
     final meas = (it['measurements'] as Map<String, dynamic>?) ?? {};
 
     return [
-      // 1. Header (STITCHING SLIP - Haroon Tailor)
-      pw.Center(
-        child: pw.Text(
-          'STITCHING SLIP',
-          style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: is80mm ? 15.0 : 13.0),
-          textAlign: pw.TextAlign.center,
-        ),
-      ),
-      pw.Center(
-        child: pw.Text(
-          _shopName,
-          style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: is80mm ? 12.0 : 10.0),
-          textAlign: pw.TextAlign.center,
-        ),
-      ),
-      pw.SizedBox(height: 3),
-      pw.Divider(thickness: 0.8, borderStyle: pw.BorderStyle.dashed),
-      pw.SizedBox(height: 2),
-
-      // 2. Order Details (NO CUSTOMER NAME as required)
+      // 1. Order Details (NO CUSTOMER NAME, NO HEADER as requested)
       pw.SizedBox(
         width: double.infinity,
         child: pw.Row(
@@ -457,29 +438,6 @@ class _StitchingSlipPrintScreenState extends State<StitchingSlipPrintScreen> {
       ),
       pw.SizedBox(height: 5),
       pw.Divider(thickness: 0.8, borderStyle: pw.BorderStyle.dashed),
-      pw.SizedBox(height: 3),
-
-      // 6. Sign-offs
-      pw.SizedBox(
-        width: double.infinity,
-        child: pw.Row(
-          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-          children: [
-            pw.Text('Cut By: _____', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: is80mm ? 10.0 : 8.5)),
-            pw.Text('Sewn By: _____', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: is80mm ? 10.0 : 8.5)),
-          ],
-        ),
-      ),
-      pw.SizedBox(height: 4),
-
-      // 7. Generated Timestamp
-      pw.Center(
-        child: pw.Text(
-          'Generated: $nowStr',
-          style: pw.TextStyle(fontSize: is80mm ? 8.5 : 7.0),
-          textAlign: pw.TextAlign.center,
-        ),
-      ),
     ];
   }
 
@@ -682,22 +640,7 @@ class _StitchingSlipPrintScreenState extends State<StitchingSlipPrintScreen> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  // 1. Header
-                                  const Text(
-                                    'STITCHING SLIP',
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: Colors.black),
-                                  ),
-                                  Text(
-                                    _shopName,
-                                    textAlign: TextAlign.center,
-                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.black),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  _buildDashedLine(),
-                                  const SizedBox(height: 6),
-
-                                  // 2. Order Details (NO CUSTOMER NAME)
+                                  // 1. Order Details (NO CUSTOMER NAME, NO HEADER)
                                   Row(
                                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                     children: [
@@ -787,26 +730,6 @@ class _StitchingSlipPrintScreenState extends State<StitchingSlipPrintScreen> {
                                         }),
                                       );
                                     }),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  _buildDashedLine(),
-                                  const SizedBox(height: 6),
-
-                                  // 4. Sign-offs
-                                  Row(
-                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                    children: const [
-                                      Text('Cut By: _____', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
-                                      Text('Sewn By: _____', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 8),
-
-                                  // 5. Timestamp
-                                  Text(
-                                    'Generated: $nowStr',
-                                    textAlign: TextAlign.center,
-                                    style: const TextStyle(fontSize: 9, color: Colors.black54),
                                   ),
                                 ],
                               ),
