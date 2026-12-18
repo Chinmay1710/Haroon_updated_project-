@@ -5,6 +5,7 @@ import '../services/local_storage_service.dart';
 import 'order_details_screen.dart';
 import 'pending_payments_screen.dart';
 import 'settings_screen.dart';
+import 'karigar_management_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
   final Function(int) onTabChange;
@@ -86,6 +87,16 @@ class DashboardScreenState extends State<DashboardScreen> {
           ],
         ),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.engineering_outlined, color: Colors.cyanAccent),
+            tooltip: 'Workers & Karigar Hisaab',
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const KarigarManagementScreen()),
+              );
+            },
+          ),
           IconButton(
             icon: const Icon(Icons.account_balance_wallet_outlined, color: Colors.amberAccent),
             tooltip: 'Pending Payments List',

@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:haroon_tailor_app/services/local_storage_service.dart';
+import 'package:haroon_tailor_app/services/karigar_service.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -214,6 +215,66 @@ void main() {
     final orders = await LocalStorageService.getCachedOrders();
     final updatedOrder = orders!.firstWhere((o) => o['id'] == orderId);
     expect(updatedOrder['customer_name'], equals('New Corrected Name'));
+  });
+
+  test('KarigarService common rates, default garment, advance & monthly carry-forward', () async {
+    // 1. Common rates by role (Cutting vs Stitching)
+    final rates = await KarigarService.getCommonRates();
+    rates['Cutting']!['Shirt'] = 35.0;
+    rates['Stitching']!['Shirt'] = 130.0;
+    rates['Stitching']!['Pant'] = 175.0;
+    await KarigarService.saveCommonRates(rates);
+
+    expect(KarigarService.lookupRate(rates, 'Cutting', 'Shirt'), equals(35.0));
+    expect(KarigarService.lookupRate(rates, 'Stitching', 'Shirt'), equals(130.0));
+    expect(KarigarService.lookupRate(rates, 'Stitching', 'Pant'), equals(175.0));
+
+    // 2. Worker with default garment (runtime override supported)
+    final worker = await KarigarService.saveWorker(
+      name: 'Imran Master',
+      role: 'Stitching',
+      defaultGarment: 'Shirt',
+    );
+    final int wid = worker['id'] as int;
+    expect(worker['default_garment'], equals('Shirt'));
+
+    // Nov 2026: Earned 3 * 130 = 390, Advance paid = 1000 => Closing net = -610 (Adv baki 610)
+    await KarigarService.saveEntry(
+      workerId: wid,
+      date: '2026-11-15',
+      workType: 'Stitching',
+      garment: 'Shirt',
+      quantity: 3,
+      rate: 130.0,
+      advance: 1000.0,
+    );
+
+    final novStmt = await KarigarService.computeMonthlyStatement(workerId: wid, year: 2026, month: 11);
+    expect(novStmt.openingNet, equals(0.0));
+    expect(novStmt.monthEarned, equals(390.0));
+    expect(novStmt.monthAdvance, equals(1000.0));
+    expect(novStmt.closingNet, equals(-610.0));
+
+    // Dec 2026: Runtime override worker stitches Pant (5 * 175 = 875), Advance = 100
+    // Opening = -610, Closing = -610 + 875 - 100 = +165 payable
+    await KarigarService.saveEntry(
+      workerId: wid,
+      date: '2026-12-10',
+      workType: 'Stitching',
+      garment: 'Pant',
+      quantity: 5,
+      rate: 175.0,
+      advance: 100.0,
+    );
+
+    final decStmt = await KarigarService.computeMonthlyStatement(workerId: wid, year: 2026, month: 12);
+    expect(decStmt.openingNet, equals(-610.0));
+    expect(decStmt.monthPieces, equals(5));
+    expect(decStmt.monthEarned, equals(875.0));
+    expect(decStmt.monthAdvance, equals(100.0));
+    expect(decStmt.closingNet, equals(165.0));
+    expect(decStmt.entries.length, equals(1));
+    expect(decStmt.entries.first['running_balance'], equals(165.0));
   });
 }
 

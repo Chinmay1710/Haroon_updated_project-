@@ -7,6 +7,7 @@ import 'screens/customers_screen.dart';
 import 'screens/new_order_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/pending_payments_screen.dart';
+import 'screens/karigar_management_screen.dart';
 import 'services/local_storage_service.dart';
 import 'services/zip_backup_service.dart';
 
@@ -214,6 +215,14 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
               onTap: () {
                 Navigator.pop(context);
                 Navigator.push(context, MaterialPageRoute(builder: (_) => const PendingPaymentsScreen()));
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.engineering_outlined, color: Colors.teal),
+              title: const Text('Workers & Karigar Hisaab'),
+              onTap: () {
+                Navigator.pop(context);
+                Navigator.push(context, MaterialPageRoute(builder: (_) => const KarigarManagementScreen()));
               },
             ),
             const Divider(),

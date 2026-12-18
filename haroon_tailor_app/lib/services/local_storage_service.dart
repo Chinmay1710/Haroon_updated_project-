@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'karigar_service.dart';
 import '../utils/io_helper_stub.dart'
     if (dart.library.html) '../utils/io_helper_web.dart'
     if (dart.library.io) '../utils/io_helper_io.dart';
@@ -2304,6 +2305,9 @@ class LocalStorageService {
       'customers_cache': await getCachedCustomers(),
       'deliveries_cache': await getCachedDeliveries(),
       'pending_orders_cache': await getCachedPendingOrders(),
+      'karigar_workers': await KarigarService.getWorkers(),
+      'karigar_rates': await KarigarService.getCommonRates(),
+      'karigar_entries': await KarigarService.getEntries(),
     };
     return const JsonEncoder.withIndent('  ').convert(backupData);
   }
@@ -2387,6 +2391,16 @@ class LocalStorageService {
       }
       if (decoded['customers_cache'] is List) {
         await saveCustomers(decoded['customers_cache']);
+      }
+      if (decoded['karigar_workers'] is List) {
+        await KarigarService.saveWorkers(
+          (decoded['karigar_workers'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList(),
+        );
+      }
+      if (decoded['karigar_entries'] is List) {
+        await KarigarService.saveEntries(
+          (decoded['karigar_entries'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList(),
+        );
       }
       return true;
     } catch (_) {
@@ -2959,6 +2973,7 @@ class LocalStorageService {
       _memoryOrderDetailsCache.clear();
       _memoryMeasurementsCache.clear();
       _safetySnapshot = null;
+      KarigarService.resetMemoryCache();
 
       // 1. Delete all permanent disk JSON files & clear memory cache
       await clearAllDiskFiles();

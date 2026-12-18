@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:archive/archive.dart';
 import 'package:http/http.dart' as http;
 import 'local_storage_service.dart';
+import 'karigar_service.dart';
 import 'google_drive_service.dart';
 import '../utils/file_helper.dart';
 import '../utils/io_helper_stub.dart'
@@ -355,6 +356,9 @@ class ZipBackupService {
       'customers': customers ?? [],
       'customer_measurements': customerMeasurementsMap,
       'orders': detailedOrders,
+      'karigar_workers': await KarigarService.getWorkers(),
+      'karigar_rates': await KarigarService.getCommonRates(),
+      'karigar_entries': await KarigarService.getEntries(),
     };
 
     final jsonString = const JsonEncoder.withIndent('  ').convert(backupData);
@@ -446,6 +450,9 @@ class ZipBackupService {
         'customers': customers ?? [],
         'customer_measurements': customerMeasurementsMap,
         'orders': orders ?? [],
+        'karigar_workers': await KarigarService.getWorkers(),
+        'karigar_rates': await KarigarService.getCommonRates(),
+        'karigar_entries': await KarigarService.getEntries(),
       };
 
       final jsonString = const JsonEncoder.withIndent('  ').convert(backupData);
@@ -644,6 +651,27 @@ class ZipBackupService {
         await LocalStorageService.saveCustomStartingBillNumber(data['starting_bill_number'] as int);
       } else if (data['settings'] is Map && data['settings']['starting_bill_number'] is int) {
         await LocalStorageService.saveCustomStartingBillNumber(data['settings']['starting_bill_number'] as int);
+      }
+      if (data['karigar_workers'] is List) {
+        await KarigarService.saveWorkers(
+          (data['karigar_workers'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList(),
+        );
+      }
+      if (data['karigar_rates'] is Map) {
+        final parsed = <String, Map<String, double>>{};
+        (data['karigar_rates'] as Map).forEach((role, mapVal) {
+          if (mapVal is Map) {
+            parsed[role.toString()] = mapVal.map((k, v) => MapEntry(k.toString(), (v as num).toDouble()));
+          }
+        });
+        if (parsed.isNotEmpty) {
+          await KarigarService.saveCommonRates(parsed);
+        }
+      }
+      if (data['karigar_entries'] is List) {
+        await KarigarService.saveEntries(
+          (data['karigar_entries'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList(),
+        );
       }
     } catch (settingsErr) {
       debugPrint('Settings restore non-fatal warning: $settingsErr');
