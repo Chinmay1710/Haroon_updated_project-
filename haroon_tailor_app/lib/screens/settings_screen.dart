@@ -68,6 +68,8 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
   Map<String, List<String>> _clothingNotesMap = {};
   String _selectedClothingTypeForNotes = 'Shirt';
   final TextEditingController _newNoteCtrl = TextEditingController();
+  List<String> _cuttingWorkers = [];
+  final TextEditingController _newWorkerCtrl = TextEditingController();
 
   final List<String> _suggestionChips = [
     'Sadri / Waistcoat',
@@ -101,6 +103,7 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
     _phoneCtrl.dispose();
     _addressCtrl.dispose();
     _startingBillCtrl.dispose();
+    _newWorkerCtrl.dispose();
     super.dispose();
   }
 
@@ -140,10 +143,12 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
       final customStartingBill = await LocalStorageService.getCustomStartingBillNumber();
       final nextBillPreview = await LocalStorageService.getNextBillNumber();
       final thermalPaperSize = await LocalStorageService.getThermalPaperSize();
+      final cuttingWorkers = await LocalStorageService.getCuttingWorkers();
 
       if (!mounted) return;
       setState(() {
         _clothingTypes = types;
+        _cuttingWorkers = cuttingWorkers;
         _templates = templates;
         _templateEditorCtrl.text = templates[_selectedTemplateKey] ?? '';
         _currentTheme = theme;
@@ -2896,6 +2901,113 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
                       }
                     },
                   ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 24),
+
+          // Cutting Workers (Karigar List)
+          const Text('Cutting Workers (Karigar List)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+          const SizedBox(height: 6),
+          const Text(
+            'Yahan cutting master/workers ke naam add karein. Cut Done dabane par ye list dikhegi.',
+            style: TextStyle(color: Color(0xFF64748B), fontSize: 13),
+          ),
+          const SizedBox(height: 12),
+
+          Card(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            elevation: 0,
+            color: Colors.white,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _newWorkerCtrl,
+                          decoration: InputDecoration(
+                            hintText: 'Worker ka naam (Jaise: Imran, Raju...)',
+                            prefixIcon: const Icon(Icons.content_cut, size: 20),
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                          onSubmitted: (val) async {
+                            final clean = val.trim();
+                            if (clean.isEmpty) return;
+                            final added = await LocalStorageService.addCuttingWorker(clean);
+                            if (added) {
+                              final refreshed = await LocalStorageService.getCuttingWorkers();
+                              setState(() {
+                                _cuttingWorkers = refreshed;
+                                _newWorkerCtrl.clear();
+                              });
+                            }
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      ElevatedButton.icon(
+                        icon: const Icon(Icons.add, color: Colors.white),
+                        label: const Text('Add', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF0F766E),
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                        onPressed: () async {
+                          final clean = _newWorkerCtrl.text.trim();
+                          if (clean.isEmpty) return;
+                          final added = await LocalStorageService.addCuttingWorker(clean);
+                          if (added) {
+                            final refreshed = await LocalStorageService.getCuttingWorkers();
+                            setState(() {
+                              _cuttingWorkers = refreshed;
+                              _newWorkerCtrl.clear();
+                            });
+                            if (mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text('Worker "$clean" add ho gaya!'), backgroundColor: Colors.teal),
+                              );
+                            }
+                          } else if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('"$clean" pehle se list me hai!'), backgroundColor: Colors.orange),
+                            );
+                          }
+                        },
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  if (_cuttingWorkers.isEmpty)
+                    Text(
+                      'Abhi koi worker add nahi hai. Upar se worker ka naam add karein.',
+                      style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
+                    )
+                  else
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: _cuttingWorkers.map((w) {
+                        return Chip(
+                          avatar: const Icon(Icons.person, size: 16, color: Color(0xFF0F766E)),
+                          label: Text(w, style: const TextStyle(fontWeight: FontWeight.w600)),
+                          backgroundColor: const Color(0xFFF0FDFA),
+                          side: const BorderSide(color: Color(0xFF99F6E4)),
+                          deleteIcon: const Icon(Icons.close, size: 16, color: Colors.redAccent),
+                          onDeleted: () async {
+                            await LocalStorageService.removeCuttingWorker(w);
+                            final refreshed = await LocalStorageService.getCuttingWorkers();
+                            setState(() => _cuttingWorkers = refreshed);
+                          },
+                        );
+                      }).toList(),
+                    ),
                 ],
               ),
             ),

@@ -409,6 +409,7 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
   Future<void> _toggleCutting() async {
     if (_order == null) return;
     final bool nextCut = _order!['is_cut'] != true;
+    String? selectedWorker;
 
     if (!nextCut) {
       final confirm = await showDialog<bool>(
@@ -440,19 +441,77 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
         ),
       );
       if (confirm != true) return;
+    } else {
+      final workers = await LocalStorageService.getCuttingWorkers();
+      if (!mounted) return;
+      final picked = await showDialog<String>(
+        context: context,
+        builder: (dCtx) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: const Row(
+            children: [
+              Icon(Icons.content_cut, color: Color(0xFF0F766E), size: 22),
+              SizedBox(width: 8),
+              Expanded(child: Text('Cutting Worker Chunein', style: TextStyle(fontSize: 17))),
+            ],
+          ),
+          content: workers.isEmpty
+              ? const Text(
+                  'Settings me koi worker add nahi hai. Kya aap bina worker ke Cut Done mark karna chahte hain?',
+                  style: TextStyle(fontSize: 14),
+                )
+              : SizedBox(
+                  width: double.maxFinite,
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: workers.length,
+                    separatorBuilder: (_, __) => const Divider(height: 1),
+                    itemBuilder: (_, idx) {
+                      final w = workers[idx];
+                      return ListTile(
+                        leading: const CircleAvatar(
+                          backgroundColor: Color(0xFFF0FDFA),
+                          child: Icon(Icons.person, color: Color(0xFF0F766E), size: 20),
+                        ),
+                        title: Text(w, style: const TextStyle(fontWeight: FontWeight.w600)),
+                        trailing: const Icon(Icons.chevron_right, color: Colors.grey),
+                        onTap: () => Navigator.pop(dCtx, w),
+                      );
+                    },
+                  ),
+                ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dCtx, null),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dCtx, ''),
+              child: const Text('Bina Worker Mark Karein', style: TextStyle(color: Color(0xFF0F766E), fontWeight: FontWeight.bold)),
+            ),
+          ],
+        ),
+      );
+      if (picked == null) return;
+      selectedWorker = picked;
     }
 
     try {
-      await ApiService.updateOrderCutting(orderId: _resolvedOrderId, isCut: nextCut);
+      await ApiService.updateOrderCutting(orderId: _resolvedOrderId, isCut: nextCut, cutBy: selectedWorker);
       if (mounted) {
         setState(() {
           _order!['is_cut'] = nextCut;
           _order!['cut_at'] = nextCut ? DateTime.now().toIso8601String() : null;
+          _order!['cut_by'] = nextCut ? (selectedWorker ?? '') : null;
         });
         widget.onOrderUpdated?.call();
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(nextCut ? 'Cutting Complete mark ho gaya!' : 'Cutting mark hata diya gaya.'),
+            content: Text(nextCut
+                ? ((selectedWorker != null && selectedWorker.isNotEmpty)
+                    ? 'Cutting Complete ($selectedWorker) mark ho gaya!'
+                    : 'Cutting Complete mark ho gaya!')
+                : 'Cutting mark hata diya gaya.'),
             backgroundColor: nextCut ? Colors.teal : Colors.blueGrey,
             duration: const Duration(seconds: 1),
           ),
@@ -1049,21 +1108,40 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                                 ),
                                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
                                 decoration: BoxDecoration(
-                                  color: Colors.teal.withValues(alpha: 0.12),
-                                  borderRadius: BorderRadius.circular(20),
-                                  border: Border.all(color: Colors.teal.withValues(alpha: 0.4)),
+                                  color: const Color(0xFFF0FDFA),
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(color: const Color(0xFF0D9488), width: 1.2),
                                 ),
-                                child: Row(
+                                child: Column(
                                   mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.end,
                                   children: [
-                                    const Icon(Icons.content_cut, size: 12, color: Colors.teal),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      _formatCutDate(o['cut_at']).isNotEmpty
-                                          ? 'Cut Done (${_formatCutDate(o['cut_at'])})'
-                                          : 'Cut Done',
-                                      style: const TextStyle(color: Colors.teal, fontSize: 12, fontWeight: FontWeight.bold),
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const Icon(Icons.content_cut, size: 12, color: Color(0xFF0F766E)),
+                                        const SizedBox(width: 4),
+                                        const Text(
+                                          'Cut Done',
+                                          style: TextStyle(color: Color(0xFF0F766E), fontSize: 12, fontWeight: FontWeight.bold),
+                                        ),
+                                        if (_formatCutDate(o['cut_at']).isNotEmpty) ...[
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            '(${_formatCutDate(o['cut_at'])})',
+                                            style: const TextStyle(color: Color(0xFF0F172A), fontSize: 12, fontWeight: FontWeight.w800),
+                                          ),
+                                        ],
+                                      ],
                                     ),
+                                    if ((o['cut_by'] ?? '').toString().trim().isNotEmpty)
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 2),
+                                        child: Text(
+                                          'By: ${(o['cut_by'] ?? '').toString().trim()}',
+                                          style: const TextStyle(color: Color(0xFF1E293B), fontSize: 11, fontWeight: FontWeight.w700),
+                                        ),
+                                      ),
                                   ],
                                 ),
                               ),
@@ -1082,9 +1160,17 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                             ? ElevatedButton.icon(
                                 icon: const Icon(Icons.content_cut, size: 16, color: Colors.white),
                                 label: Text(
-                                    _formatCutDate(o['cut_at']).isNotEmpty
-                                        ? 'Cutting Complete ✓ (${_formatCutDate(o['cut_at'])}) • Tap to Undo'
-                                        : 'Cutting Complete ✓ (Tap to Undo)',
+                                    () {
+                                      final dateStr = _formatCutDate(o['cut_at']);
+                                      final workerStr = (o['cut_by'] ?? '').toString().trim();
+                                      final parts = <String>[
+                                        if (dateStr.isNotEmpty) dateStr,
+                                        if (workerStr.isNotEmpty) workerStr,
+                                      ];
+                                      return parts.isNotEmpty
+                                          ? 'Cutting Complete ✓ (${parts.join(' • ')}) • Tap to Undo'
+                                          : 'Cutting Complete ✓ (Tap to Undo)';
+                                    }(),
                                     style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: Colors.teal,

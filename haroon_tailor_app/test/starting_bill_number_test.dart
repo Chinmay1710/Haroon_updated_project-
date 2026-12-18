@@ -151,7 +151,69 @@ void main() {
     final undoOrder = ordersAfterUndo!.firstWhere((o) => o['id'] == orderId);
     expect(undoOrder['is_cut'], isFalse);
     expect(undoOrder['cut_at'], isNull);
+    expect(undoOrder['cut_by'], isNull);
     expect(undoOrder['status'], equals('NEW'));
+  });
+
+  test('Cutting workers list can be added, loaded, and removed', () async {
+    expect(await LocalStorageService.getCuttingWorkers(), isEmpty);
+
+    await LocalStorageService.addCuttingWorker('Imran');
+    await LocalStorageService.addCuttingWorker('Raju');
+    final duplicate = await LocalStorageService.addCuttingWorker('imran');
+    expect(duplicate, isFalse);
+
+    final list = await LocalStorageService.getCuttingWorkers();
+    expect(list, equals(['Imran', 'Raju']));
+
+    await LocalStorageService.removeCuttingWorker('Imran');
+    expect(await LocalStorageService.getCuttingWorkers(), equals(['Raju']));
+  });
+
+  test('updateOrderCuttingOffline stores cut_by worker name', () async {
+    final order = await LocalStorageService.saveOrderOffline({
+      'customer_name': 'Worker Test Customer',
+      'items': [],
+      'total_amount': 500.0,
+    });
+    final int orderId = order['id'] as int;
+
+    await LocalStorageService.updateOrderCuttingOffline(
+      orderId: orderId,
+      isCut: true,
+      cutBy: 'Imran',
+    );
+    final orders = await LocalStorageService.getCachedOrders();
+    final updated = orders!.firstWhere((o) => o['id'] == orderId);
+    expect(updated['is_cut'], isTrue);
+    expect(updated['cut_by'], equals('Imran'));
+  });
+
+  test('Editing customer name propagates to existing orders', () async {
+    final cust = await LocalStorageService.saveCustomerOffline(
+      name: 'Old Name',
+      mobile: '9876543210',
+    );
+    final custId = cust['id'] as int;
+
+    final order = await LocalStorageService.saveOrderOffline({
+      'customer_id': custId,
+      'customer_name': 'Old Name',
+      'customer_mobile': '9876543210',
+      'items': [],
+      'total_amount': 400.0,
+    });
+    final int orderId = order['id'] as int;
+
+    await LocalStorageService.saveCustomerOffline(
+      id: custId,
+      name: 'New Corrected Name',
+      mobile: '9876543210',
+    );
+
+    final orders = await LocalStorageService.getCachedOrders();
+    final updatedOrder = orders!.firstWhere((o) => o['id'] == orderId);
+    expect(updatedOrder['customer_name'], equals('New Corrected Name'));
   });
 }
 

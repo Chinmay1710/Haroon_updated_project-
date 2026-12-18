@@ -341,14 +341,79 @@ class LocalStorageService {
       'created_at': DateTime.now().toIso8601String(),
     };
 
+    String oldName = '';
+    String oldMobile = '';
     final index = customers.indexWhere((c) => c is Map && c['id'] == finalId);
     if (index >= 0) {
+      if (customers[index] is Map) {
+        oldName = (customers[index]['name'] ?? '').toString().trim();
+        oldMobile = (customers[index]['mobile'] ?? '').toString().replaceAll('+91', '').replaceAll(' ', '').trim();
+      }
       customers[index] = newCust;
     } else {
       customers.insert(0, newCust);
     }
 
     await saveCustomers(customers);
+
+    // Propagate updated customer name/mobile/address to all cached orders
+    if (id != null && id > 0) {
+      try {
+        final cachedOrders = (await getCachedOrders()) ?? [];
+        if (cachedOrders.isNotEmpty) {
+          bool anyOrderUpdated = false;
+          final cleanNewMobile = mobile.replaceAll('+91', '').replaceAll(' ', '').trim();
+          final List<dynamic> updatedOrders = List<dynamic>.from(cachedOrders);
+
+          for (int i = 0; i < updatedOrders.length; i++) {
+            if (updatedOrders[i] is Map) {
+              final o = Map<String, dynamic>.from(updatedOrders[i] as Map);
+              final oCustId = int.tryParse((o['customer_id'] ?? o['customerId'] ?? '').toString()) ?? 0;
+              final oCustName = (o['customer_name'] ?? '').toString().trim();
+              final oCustMobile = (o['customer_mobile'] ?? '').toString().replaceAll('+91', '').replaceAll(' ', '').trim();
+
+              final matchesId = oCustId == finalId;
+              final matchesLegacy = oCustId <= 0 &&
+                  ((oldName.isNotEmpty && oCustName.toLowerCase() == oldName.toLowerCase()) ||
+                      (oldMobile.isNotEmpty && oCustMobile.isNotEmpty && oCustMobile == oldMobile) ||
+                      (cleanNewMobile.isNotEmpty && oCustMobile.isNotEmpty && oCustMobile == cleanNewMobile));
+
+              if (matchesId || matchesLegacy) {
+                if (o['customer_name'] != name ||
+                    o['customer_mobile'] != mobile ||
+                    (address.isNotEmpty && o['customer_address'] != address)) {
+                  o['customer_name'] = name;
+                  o['customer_mobile'] = mobile;
+                  if (address.isNotEmpty) o['customer_address'] = address;
+                  updatedOrders[i] = o;
+                  anyOrderUpdated = true;
+
+                  final oid = int.tryParse((o['id'] ?? '').toString()) ?? 0;
+                  if (oid > 0) {
+                    final det = await getCachedOrderDetails(oid);
+                    if (det != null) {
+                      final updatedDet = Map<String, dynamic>.from(det);
+                      updatedDet['customer_name'] = name;
+                      updatedDet['customer_mobile'] = mobile;
+                      if (address.isNotEmpty) updatedDet['customer_address'] = address;
+                      await saveOrderDetails(oid, updatedDet);
+                    }
+                  }
+                }
+              }
+            }
+          }
+
+          if (anyOrderUpdated) {
+            await saveOrders(updatedOrders);
+            await computeDashboardStatsFromOrders();
+            await computePendingOrdersFromOrders();
+          }
+        }
+        await computeCustomerDetailsOffline(finalId);
+      } catch (_) {}
+    }
+
     return newCust;
   }
 
@@ -831,6 +896,7 @@ class LocalStorageService {
   static Future<Map<String, dynamic>> updateOrderCuttingOffline({
     required int orderId,
     required bool isCut,
+    String? cutBy,
   }) async {
     final cached = (await getCachedOrders()) ?? [];
     final List<dynamic> orders = List<dynamic>.from(cached);
@@ -850,9 +916,11 @@ class LocalStorageService {
       }
     }
 
+    final cleanCutBy = (cutBy ?? '').trim();
     if (targetOrder != null) {
       targetOrder['is_cut'] = isCut;
       targetOrder['cut_at'] = isCut ? DateTime.now().toIso8601String() : null;
+      targetOrder['cut_by'] = isCut ? cleanCutBy : null;
       targetOrder['updated_at'] = DateTime.now().toIso8601String();
 
       bool updatedAny = false;
@@ -892,6 +960,7 @@ class LocalStorageService {
       'status': 'success',
       'order_id': orderId,
       'is_cut': isCut,
+      'cut_by': cleanCutBy,
     };
   }
 
@@ -2085,6 +2154,58 @@ class LocalStorageService {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_keyAppLang, lang);
     } catch (_) {}
+  }
+
+  // -------------------------------------------------------------
+  // CUTTING WORKERS (KARIGAR) LIST
+  // -------------------------------------------------------------
+  static const String _keyCuttingWorkers = 'ht_cutting_workers';
+
+  static Future<List<String>> getCuttingWorkers() async {
+    try {
+      final fromDisk = await readJsonFromFile('haroon_workers_data.json');
+      if (fromDisk != null && fromDisk.isNotEmpty) {
+        final decoded = jsonDecode(fromDisk);
+        if (decoded is List) {
+          return decoded.map((e) => e.toString().trim()).where((e) => e.isNotEmpty).toList();
+        }
+      }
+      final prefs = await SharedPreferences.getInstance();
+      final list = prefs.getStringList(_keyCuttingWorkers);
+      if (list != null && list.isNotEmpty) {
+        await saveJsonToFile('haroon_workers_data.json', jsonEncode(list));
+        return list.map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  static Future<void> saveCuttingWorkers(List<String> workers) async {
+    try {
+      final clean = workers.map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+      await saveJsonToFile('haroon_workers_data.json', jsonEncode(clean));
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_keyCuttingWorkers, clean);
+      notifyDataChanged();
+    } catch (_) {}
+  }
+
+  static Future<bool> addCuttingWorker(String name) async {
+    final clean = name.trim();
+    if (clean.isEmpty) return false;
+    final current = await getCuttingWorkers();
+    if (current.any((w) => w.toLowerCase() == clean.toLowerCase())) {
+      return false;
+    }
+    current.add(clean);
+    await saveCuttingWorkers(current);
+    return true;
+  }
+
+  static Future<void> removeCuttingWorker(String name) async {
+    final current = await getCuttingWorkers();
+    current.removeWhere((w) => w.toLowerCase() == name.trim().toLowerCase());
+    await saveCuttingWorkers(current);
   }
 
   // -------------------------------------------------------------

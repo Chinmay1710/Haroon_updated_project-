@@ -471,10 +471,12 @@ class ApiService {
   static Future<Map<String, dynamic>> updateOrderCutting({
     required int orderId,
     required bool isCut,
+    String? cutBy,
   }) async {
     return await LocalStorageService.updateOrderCuttingOffline(
       orderId: orderId,
       isCut: isCut,
+      cutBy: cutBy,
     );
   }
 
