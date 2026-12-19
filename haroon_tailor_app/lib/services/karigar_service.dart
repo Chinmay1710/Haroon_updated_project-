@@ -150,6 +150,45 @@ class KarigarService {
     await saveEntries(entries);
   }
 
+  /// Returns Cutting worker names from the unified Workers module.
+  /// Automatically migrates any legacy names saved in old Settings list once.
+  static Future<List<String>> getCuttingWorkerNames() async {
+    try {
+      final legacyNames = await LocalStorageService.getCuttingWorkers();
+      if (legacyNames.isNotEmpty) {
+        final existing = await getWorkers();
+        bool changed = false;
+        for (final rawName in legacyNames) {
+          final clean = rawName.trim();
+          if (clean.isEmpty) continue;
+          final alreadyPresent = existing.any(
+            (w) => (w['name'] ?? '').toString().trim().toLowerCase() == clean.toLowerCase(),
+          );
+          if (!alreadyPresent) {
+            await saveWorker(
+              name: clean,
+              role: 'Cutting',
+              defaultGarment: 'Shirt',
+            );
+            changed = true;
+          }
+        }
+        if (changed) {
+          await LocalStorageService.saveCuttingWorkers([]);
+        } else {
+          await LocalStorageService.saveCuttingWorkers([]);
+        }
+      }
+    } catch (_) {}
+
+    final workers = await getWorkers();
+    return workers
+        .where((w) => (w['role'] ?? '').toString().trim().toLowerCase() == 'cutting')
+        .map((w) => (w['name'] ?? '').toString().trim())
+        .where((name) => name.isNotEmpty)
+        .toList();
+  }
+
   // -------------------------------------------------------------
   // COMMON ROLE RATES (Cutting / Stitching)
   // -------------------------------------------------------------

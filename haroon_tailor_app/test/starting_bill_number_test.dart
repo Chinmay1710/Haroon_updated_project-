@@ -276,5 +276,17 @@ void main() {
     expect(decStmt.entries.length, equals(1));
     expect(decStmt.entries.first['running_balance'], equals(165.0));
   });
+
+  test('Unified getCuttingWorkerNames returns only Cutting workers and migrates legacy Settings list', () async {
+    await LocalStorageService.addCuttingWorker('Legacy Cutter');
+    await KarigarService.saveWorker(name: 'Imran Stitcher', role: 'Stitching', defaultGarment: 'Shirt');
+    await KarigarService.saveWorker(name: 'Raju Cutter', role: 'Cutting', defaultGarment: 'Pant');
+
+    final names = await KarigarService.getCuttingWorkerNames();
+    expect(names, containsAll(['Raju Cutter', 'Legacy Cutter']));
+    expect(names, isNot(contains('Imran Stitcher')));
+    // Legacy list is cleaned after migration
+    expect(await LocalStorageService.getCuttingWorkers(), isEmpty);
+  });
 }
 

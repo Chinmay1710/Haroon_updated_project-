@@ -352,6 +352,7 @@ class ZipBackupService {
       'auto_backup_enabled': isAutoBackup,
       'auto_backup_frequency': autoBackupFreq,
       'starting_bill_number': await LocalStorageService.getCustomStartingBillNumber(),
+      'thermal_paper_size': await LocalStorageService.getThermalPaperSize(),
       // Database entities
       'customers': customers ?? [],
       'customer_measurements': customerMeasurementsMap,
@@ -447,6 +448,7 @@ class ZipBackupService {
         'auto_backup_enabled': isAutoBackup,
         'auto_backup_frequency': autoBackupFreq,
         'starting_bill_number': await LocalStorageService.getCustomStartingBillNumber(),
+        'thermal_paper_size': await LocalStorageService.getThermalPaperSize(),
         'customers': customers ?? [],
         'customer_measurements': customerMeasurementsMap,
         'orders': orders ?? [],
@@ -651,6 +653,9 @@ class ZipBackupService {
         await LocalStorageService.saveCustomStartingBillNumber(data['starting_bill_number'] as int);
       } else if (data['settings'] is Map && data['settings']['starting_bill_number'] is int) {
         await LocalStorageService.saveCustomStartingBillNumber(data['settings']['starting_bill_number'] as int);
+      }
+      if (data['thermal_paper_size'] is String && (data['thermal_paper_size'] as String).isNotEmpty) {
+        await LocalStorageService.saveThermalPaperSize(data['thermal_paper_size'] as String);
       }
       if (data['karigar_workers'] is List) {
         await KarigarService.saveWorkers(

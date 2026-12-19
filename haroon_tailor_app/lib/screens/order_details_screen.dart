@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import '../models/customer.dart';
 import '../services/api_service.dart';
+import '../services/karigar_service.dart';
 import '../services/local_storage_service.dart';
 import '../utils/phone_utils.dart';
 import '../widgets/measurement_grid.dart';
@@ -442,7 +443,7 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
       );
       if (confirm != true) return;
     } else {
-      final workers = await LocalStorageService.getCuttingWorkers();
+      final workers = await KarigarService.getCuttingWorkerNames();
       if (!mounted) return;
       final picked = await showDialog<String>(
         context: context,
@@ -457,7 +458,7 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
           ),
           content: workers.isEmpty
               ? const Text(
-                  'Settings me koi worker add nahi hai. Kya aap bina worker ke Cut Done mark karna chahte hain?',
+                  'Workers page me koi Cutting worker add nahi hai. Kya aap bina worker ke Cut Done mark karna chahte hain?',
                   style: TextStyle(fontSize: 14),
                 )
               : SizedBox(

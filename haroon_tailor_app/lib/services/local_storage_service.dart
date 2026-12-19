@@ -2308,6 +2308,7 @@ class LocalStorageService {
       'karigar_workers': await KarigarService.getWorkers(),
       'karigar_rates': await KarigarService.getCommonRates(),
       'karigar_entries': await KarigarService.getEntries(),
+      'thermal_paper_size': await getThermalPaperSize(),
     };
     return const JsonEncoder.withIndent('  ').convert(backupData);
   }
@@ -2401,6 +2402,9 @@ class LocalStorageService {
         await KarigarService.saveEntries(
           (decoded['karigar_entries'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList(),
         );
+      }
+      if (decoded['thermal_paper_size'] is String && (decoded['thermal_paper_size'] as String).isNotEmpty) {
+        await saveThermalPaperSize(decoded['thermal_paper_size'] as String);
       }
       return true;
     } catch (_) {

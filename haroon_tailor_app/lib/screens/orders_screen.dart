@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../services/api_service.dart';
+import '../services/karigar_service.dart';
 import '../services/local_storage_service.dart';
 import '../utils/phone_utils.dart';
 import 'new_order_screen.dart';
@@ -664,7 +665,7 @@ class OrdersScreenState extends State<OrdersScreen> {
       );
       if (confirm != true) return;
     } else {
-      final workers = await LocalStorageService.getCuttingWorkers();
+      final workers = await KarigarService.getCuttingWorkerNames();
       if (!mounted) return;
       final picked = await showDialog<String>(
         context: context,
@@ -679,7 +680,7 @@ class OrdersScreenState extends State<OrdersScreen> {
           ),
           content: workers.isEmpty
               ? const Text(
-                  'Settings me koi worker add nahi hai. Kya aap bina worker ke Cut Done mark karna chahte hain?',
+                  'Workers page me koi Cutting worker add nahi hai. Kya aap bina worker ke Cut Done mark karna chahte hain?',
                   style: TextStyle(fontSize: 14),
                 )
               : SizedBox(
