@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
 import '../services/karigar_service.dart';
 import '../services/local_storage_service.dart';
 import '../widgets/karigar_entry_dialogs.dart';
@@ -18,11 +19,14 @@ class _KarigarManagementScreenState extends State<KarigarManagementScreen>
   final TextEditingController _searchCtrl = TextEditingController();
 
   bool _isLoading = true;
-  String _roleFilter = 'ALL'; // ALL, Cutting, Stitching
+  String _roleFilter = 'ALL'; // ALL, Stitching, Cutting, Daily
+  String _dailyStatusFilter = 'ALL'; // ALL, PENDING, DONE
+  DateTime _selectedTrackDate = DateTime.now();
   String _rateRoleTab = 'Stitching';
 
   List<Map<String, dynamic>> _workers = [];
   Map<int, Map<String, dynamic>> _summaries = {};
+  Map<int, Map<String, dynamic>> _dailyStatusMap = {};
   Map<String, Map<String, double>> _commonRates = {};
   List<String> _garmentTypes = [];
 
@@ -40,12 +44,16 @@ class _KarigarManagementScreenState extends State<KarigarManagementScreen>
     super.dispose();
   }
 
+  String get _trackDateStr => DateFormat('yyyy-MM-dd').format(_selectedTrackDate);
+
   Future<void> _loadAll() async {
     setState(() => _isLoading = true);
     try {
       final workers = await KarigarService.getWorkers();
       final rates = await KarigarService.getCommonRates();
       final garments = await LocalStorageService.getGarmentTypes();
+      final dailyStatus = await KarigarService.computeDailyStatusMap(_trackDateStr);
+
       final Map<int, Map<String, dynamic>> sumMap = {};
       for (final w in workers) {
         final wid = (w['id'] as num?)?.toInt() ?? 0;
@@ -57,6 +65,7 @@ class _KarigarManagementScreenState extends State<KarigarManagementScreen>
         setState(() {
           _workers = workers;
           _summaries = sumMap;
+          _dailyStatusMap = dailyStatus;
           _commonRates = rates;
           _garmentTypes = garments.isNotEmpty
               ? garments
@@ -69,13 +78,25 @@ class _KarigarManagementScreenState extends State<KarigarManagementScreen>
     }
   }
 
+  Future<void> _refreshDailyTrackStatus() async {
+    final dailyStatus = await KarigarService.computeDailyStatusMap(_trackDateStr);
+    if (mounted) {
+      setState(() => _dailyStatusMap = dailyStatus);
+    }
+  }
+
   List<Map<String, dynamic>> get _filteredWorkers {
     final q = _searchCtrl.text.trim().toLowerCase();
     return _workers.where((w) {
+      final wid = (w['id'] as num?)?.toInt() ?? 0;
       final role = (w['role'] ?? 'Stitching').toString();
       if (_roleFilter != 'ALL' && role.toLowerCase() != _roleFilter.toLowerCase()) {
         return false;
       }
+      final isDoneToday = _dailyStatusMap.containsKey(wid);
+      if (_dailyStatusFilter == 'PENDING' && isDoneToday) return false;
+      if (_dailyStatusFilter == 'DONE' && !isDoneToday) return false;
+
       if (q.isNotEmpty) {
         final name = (w['name'] ?? '').toString().toLowerCase();
         final mobile = (w['mobile'] ?? '').toString().toLowerCase();
@@ -167,7 +188,10 @@ class _KarigarManagementScreenState extends State<KarigarManagementScreen>
             icon: const Icon(Icons.add_task, color: Colors.amberAccent),
             tooltip: 'Naya Kaam / Advance Entry',
             onPressed: () async {
-              final saved = await showKarigarEntrySheet(context);
+              final saved = await showKarigarEntrySheet(
+                context,
+                initialDate: _selectedTrackDate,
+              );
               if (saved == true) _loadAll();
             },
           ),
@@ -207,6 +231,18 @@ class _KarigarManagementScreenState extends State<KarigarManagementScreen>
   Widget _buildWorkersTab(double totalPayable, double totalAdvRemaining) {
     final list = _filteredWorkers;
 
+    final roleScopedWorkers = _workers.where((w) {
+      final role = (w['role'] ?? 'Stitching').toString();
+      return _roleFilter == 'ALL' || role.toLowerCase() == _roleFilter.toLowerCase();
+    }).toList();
+    final int doneCount = roleScopedWorkers.where((w) {
+      final wid = (w['id'] as num?)?.toInt() ?? 0;
+      return _dailyStatusMap.containsKey(wid);
+    }).length;
+    final int pendingCount = roleScopedWorkers.length - doneCount;
+    final bool isToday = _trackDateStr == DateFormat('yyyy-MM-dd').format(DateTime.now());
+    final String dateLabel = isToday ? 'Aaj (${DateFormat('dd/MM/yy').format(_selectedTrackDate)})' : DateFormat('dd/MM/yy').format(_selectedTrackDate);
+
     return Column(
       children: [
         // 1. Search Bar with X clear button
@@ -239,9 +275,9 @@ class _KarigarManagementScreenState extends State<KarigarManagementScreen>
           ),
         ),
 
-        // 2. Role Filter Chips + Quick Kaam Entry button
+        // 2. Role Filter Chips + Quick Entry
         Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 2),
           child: Row(
             children: [
               Expanded(
@@ -252,20 +288,24 @@ class _KarigarManagementScreenState extends State<KarigarManagementScreen>
                       _roleChip('ALL', 'All (${_workers.length})'),
                       _roleChip('Stitching', 'Stitching'),
                       _roleChip('Cutting', 'Cutting'),
+                      _roleChip('Daily', 'Daily'),
                     ],
                   ),
                 ),
               ),
               ElevatedButton.icon(
                 icon: const Icon(Icons.add, size: 16, color: Colors.white),
-                label: const Text('Kaam / Adv', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold)),
+                label: const Text('Entry', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold)),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFF0F766E),
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                 ),
                 onPressed: () async {
-                  final saved = await showKarigarEntrySheet(context);
+                  final saved = await showKarigarEntrySheet(
+                    context,
+                    initialDate: _selectedTrackDate,
+                  );
                   if (saved == true) _loadAll();
                 },
               ),
@@ -273,9 +313,89 @@ class _KarigarManagementScreenState extends State<KarigarManagementScreen>
           ),
         ),
 
-        // 3. Overall Balance Strip
+        // 3. Daily Attendance / Entry Status Tracker Banner (Pending vs Done)
+        Container(
+          margin: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: Colors.grey.shade300),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.fact_check_outlined, size: 17, color: Color(0xFF0F172A)),
+                      const SizedBox(width: 6),
+                      InkWell(
+                        onTap: () async {
+                          final picked = await showDatePicker(
+                            context: context,
+                            initialDate: _selectedTrackDate,
+                            firstDate: DateTime(2020),
+                            lastDate: DateTime(2035),
+                          );
+                          if (picked != null) {
+                            setState(() => _selectedTrackDate = picked);
+                            _refreshDailyTrackStatus();
+                          }
+                        },
+                        child: Text(
+                          'Rozana Status: $dateLabel',
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5, color: Color(0xFF0F172A)),
+                        ),
+                      ),
+                    ],
+                  ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      InkWell(
+                        onTap: () {
+                          setState(() => _selectedTrackDate = _selectedTrackDate.subtract(const Duration(days: 1)));
+                          _refreshDailyTrackStatus();
+                        },
+                        child: const Padding(
+                          padding: EdgeInsets.all(2),
+                          child: Icon(Icons.chevron_left, size: 20),
+                        ),
+                      ),
+                      InkWell(
+                        onTap: () {
+                          setState(() => _selectedTrackDate = _selectedTrackDate.add(const Duration(days: 1)));
+                          _refreshDailyTrackStatus();
+                        },
+                        child: const Padding(
+                          padding: EdgeInsets.all(2),
+                          child: Icon(Icons.chevron_right, size: 20),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  _dailyStatusChip('ALL', 'Sabhi (${roleScopedWorkers.length})', const Color(0xFF0F172A)),
+                  const SizedBox(width: 6),
+                  _dailyStatusChip('PENDING', 'Baki ($pendingCount)', const Color(0xFFD97706)),
+                  const SizedBox(width: 6),
+                  _dailyStatusChip('DONE', 'Done ($doneCount)', const Color(0xFF0F766E)),
+                ],
+              ),
+            ],
+          ),
+        ),
+
+        // 4. Overall Balance Strip
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
           child: Row(
             children: [
               Expanded(
@@ -292,7 +412,7 @@ class _KarigarManagementScreenState extends State<KarigarManagementScreen>
                       const Text('Kul Dena Baaki (Payable)', style: TextStyle(fontSize: 11, color: Color(0xFF475569))),
                       Text(
                         'Rs. ${totalPayable.toStringAsFixed(0)}',
-                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF1E40AF)),
+                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF1E40AF)),
                       ),
                     ],
                   ),
@@ -313,7 +433,7 @@ class _KarigarManagementScreenState extends State<KarigarManagementScreen>
                       const Text('Advance Bacha Hua', style: TextStyle(fontSize: 11, color: Color(0xFF475569))),
                       Text(
                         'Rs. ${totalAdvRemaining.toStringAsFixed(0)}',
-                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFFD97706)),
+                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFFD97706)),
                       ),
                     ],
                   ),
@@ -323,7 +443,7 @@ class _KarigarManagementScreenState extends State<KarigarManagementScreen>
           ),
         ),
 
-        // 4. Workers Cards
+        // 5. Workers Cards
         Expanded(
           child: list.isEmpty
               ? Center(
@@ -338,7 +458,7 @@ class _KarigarManagementScreenState extends State<KarigarManagementScreen>
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Neeche "+ Naya Worker" dabakar Cutting ya Stitching worker jodein.',
+                        'Neeche "+ Naya Worker" dabakar Cutting, Stitching ya Daily worker jodein.',
                         style: TextStyle(color: Colors.grey.shade600, fontSize: 12),
                       ),
                     ],
@@ -353,18 +473,38 @@ class _KarigarManagementScreenState extends State<KarigarManagementScreen>
                     final name = (w['name'] ?? '').toString();
                     final role = (w['role'] ?? 'Stitching').toString();
                     final defG = (w['default_garment'] ?? '').toString();
+                    final dailyRate = (w['daily_rate'] as num?)?.toDouble() ?? 0.0;
                     final summary = _summaries[wid] ?? {};
                     final net = (summary['net_balance'] as num?)?.toDouble() ?? 0.0;
                     final earned = (summary['total_earned'] as num?)?.toDouble() ?? 0.0;
                     final adv = (summary['total_advance'] as num?)?.toDouble() ?? 0.0;
                     final pcs = (summary['total_pieces'] as num?)?.toInt() ?? 0;
 
+                    final todayStatus = _dailyStatusMap[wid];
+                    final bool isDoneToday = todayStatus != null;
+
+                    Color roleColor = const Color(0xFF1E40AF);
+                    Color roleBg = const Color(0xFFEFF6FF);
+                    IconData roleIcon = Icons.checkroom;
+                    if (role == 'Cutting') {
+                      roleColor = const Color(0xFF0F766E);
+                      roleBg = const Color(0xFFF0FDFA);
+                      roleIcon = Icons.content_cut;
+                    } else if (role == 'Daily') {
+                      roleColor = const Color(0xFF7C3AED);
+                      roleBg = const Color(0xFFF5F3FF);
+                      roleIcon = Icons.today;
+                    }
+
                     return Card(
                       elevation: 0,
                       margin: const EdgeInsets.only(bottom: 10),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(14),
-                        side: BorderSide(color: Colors.grey.shade300),
+                        side: BorderSide(
+                          color: isDoneToday ? const Color(0xFF10B981) : const Color(0xFFF59E0B),
+                          width: 1.2,
+                        ),
                       ),
                       child: InkWell(
                         borderRadius: BorderRadius.circular(14),
@@ -388,16 +528,8 @@ class _KarigarManagementScreenState extends State<KarigarManagementScreen>
                                       children: [
                                         CircleAvatar(
                                           radius: 18,
-                                          backgroundColor: role == 'Cutting'
-                                              ? const Color(0xFFF0FDFA)
-                                              : const Color(0xFFEFF6FF),
-                                          child: Icon(
-                                            role == 'Cutting' ? Icons.content_cut : Icons.checkroom,
-                                            size: 18,
-                                            color: role == 'Cutting'
-                                                ? const Color(0xFF0F766E)
-                                                : const Color(0xFF1E40AF),
-                                          ),
+                                          backgroundColor: roleBg,
+                                          child: Icon(roleIcon, size: 18, color: roleColor),
                                         ),
                                         const SizedBox(width: 10),
                                         Expanded(
@@ -406,14 +538,15 @@ class _KarigarManagementScreenState extends State<KarigarManagementScreen>
                                             children: [
                                               Text(name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                                               const SizedBox(height: 2),
-                                              Row(
+                                              Wrap(
+                                                spacing: 6,
+                                                runSpacing: 4,
+                                                crossAxisAlignment: WrapCrossAlignment.center,
                                                 children: [
                                                   Container(
                                                     padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                                                     decoration: BoxDecoration(
-                                                      color: role == 'Cutting'
-                                                          ? const Color(0xFF0F766E).withValues(alpha: 0.12)
-                                                          : const Color(0xFF1E40AF).withValues(alpha: 0.12),
+                                                      color: roleColor.withValues(alpha: 0.12),
                                                       borderRadius: BorderRadius.circular(6),
                                                     ),
                                                     child: Text(
@@ -421,16 +554,14 @@ class _KarigarManagementScreenState extends State<KarigarManagementScreen>
                                                       style: TextStyle(
                                                         fontSize: 10.5,
                                                         fontWeight: FontWeight.bold,
-                                                        color: role == 'Cutting'
-                                                            ? const Color(0xFF0F766E)
-                                                            : const Color(0xFF1E40AF),
+                                                        color: roleColor,
                                                       ),
                                                     ),
                                                   ),
-                                                  if (defG.isNotEmpty) ...[
-                                                    const SizedBox(width: 6),
+                                                  if (role == 'Daily' && dailyRate > 0)
+                                                    Text('₹${dailyRate.toStringAsFixed(0)}/day', style: TextStyle(fontSize: 11.5, color: Colors.grey.shade700, fontWeight: FontWeight.w600))
+                                                  else if (defG.isNotEmpty)
                                                     Text('Default: $defG', style: TextStyle(fontSize: 11.5, color: Colors.grey.shade700)),
-                                                  ],
                                                 ],
                                               ),
                                             ],
@@ -439,22 +570,83 @@ class _KarigarManagementScreenState extends State<KarigarManagementScreen>
                                       ],
                                     ),
                                   ),
-                                  PopupMenuButton<String>(
-                                    onSelected: (val) async {
-                                      if (val == 'edit') {
-                                        final edited = await showKarigarWorkerDialog(context, existingWorker: w);
-                                        if (edited == true) _loadAll();
-                                      } else if (val == 'delete') {
-                                        _deleteWorker(w);
-                                      }
-                                    },
-                                    itemBuilder: (_) => const [
-                                      PopupMenuItem(value: 'edit', child: Text('Edit Worker')),
-                                      PopupMenuItem(value: 'delete', child: Text('Delete Worker', style: TextStyle(color: Colors.red))),
+                                  // Daily Entry Status Badge + Menu
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                        decoration: BoxDecoration(
+                                          color: isDoneToday ? const Color(0xFFECFDF5) : const Color(0xFFFFFBEB),
+                                          borderRadius: BorderRadius.circular(20),
+                                          border: Border.all(
+                                            color: isDoneToday ? const Color(0xFF059669) : const Color(0xFFD97706),
+                                          ),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              isDoneToday ? Icons.check_circle : Icons.schedule,
+                                              size: 13,
+                                              color: isDoneToday ? const Color(0xFF059669) : const Color(0xFFD97706),
+                                            ),
+                                            const SizedBox(width: 4),
+                                            Text(
+                                              isDoneToday ? 'Done ✓' : 'Entry Baki',
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.bold,
+                                                color: isDoneToday ? const Color(0xFF065F46) : const Color(0xFFB45309),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      PopupMenuButton<String>(
+                                        onSelected: (val) async {
+                                          if (val == 'edit') {
+                                            final edited = await showKarigarWorkerDialog(context, existingWorker: w);
+                                            if (edited == true) _loadAll();
+                                          } else if (val == 'delete') {
+                                            _deleteWorker(w);
+                                          }
+                                        },
+                                        itemBuilder: (_) => const [
+                                          PopupMenuItem(value: 'edit', child: Text('Edit Worker')),
+                                          PopupMenuItem(value: 'delete', child: Text('Delete Worker', style: TextStyle(color: Colors.red))),
+                                        ],
+                                      ),
                                     ],
                                   ),
                                 ],
                               ),
+                              if (isDoneToday) ...[
+                                const SizedBox(height: 6),
+                                Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFF0FDF4),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    () {
+                                      final tEarned = (todayStatus['earned'] as num?)?.toDouble() ?? 0.0;
+                                      final tAdv = (todayStatus['advance'] as num?)?.toDouble() ?? 0.0;
+                                      final tPcs = (todayStatus['pieces'] as num?)?.toInt() ?? 0;
+                                      final tAtt = (todayStatus['attendance'] ?? '').toString();
+                                      final parts = <String>[dateLabel];
+                                      if (tAtt.isNotEmpty) parts.add(tAtt);
+                                      if (tPcs > 0) parts.add('$tPcs pcs');
+                                      if (tEarned > 0) parts.add('Kamai ₹${tEarned.toStringAsFixed(0)}');
+                                      if (tAdv > 0) parts.add('Adv ₹${tAdv.toStringAsFixed(0)}');
+                                      return parts.join(' • ');
+                                    }(),
+                                    style: const TextStyle(fontSize: 11.5, color: Color(0xFF065F46), fontWeight: FontWeight.w600),
+                                  ),
+                                ),
+                              ],
                               const Divider(height: 16),
                               Row(
                                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -462,7 +654,12 @@ class _KarigarManagementScreenState extends State<KarigarManagementScreen>
                                   Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
-                                      Text('Kamai: ₹${earned.toStringAsFixed(0)} ($pcs pcs)', style: const TextStyle(fontSize: 12, color: Color(0xFF0F766E), fontWeight: FontWeight.w600)),
+                                      Text(
+                                        role == 'Daily'
+                                            ? 'Kamai: ₹${earned.toStringAsFixed(0)}'
+                                            : 'Kamai: ₹${earned.toStringAsFixed(0)} ($pcs pcs)',
+                                        style: const TextStyle(fontSize: 12, color: Color(0xFF0F766E), fontWeight: FontWeight.w600),
+                                      ),
                                       Text('Advance: ₹${adv.toStringAsFixed(0)}', style: const TextStyle(fontSize: 12, color: Color(0xFFD97706), fontWeight: FontWeight.w600)),
                                     ],
                                   ),
@@ -502,6 +699,7 @@ class _KarigarManagementScreenState extends State<KarigarManagementScreen>
                                           final saved = await showKarigarEntrySheet(
                                             context,
                                             initialWorkerId: wid,
+                                            initialDate: _selectedTrackDate,
                                           );
                                           if (saved == true) _loadAll();
                                         },
@@ -520,6 +718,33 @@ class _KarigarManagementScreenState extends State<KarigarManagementScreen>
                 ),
         ),
       ],
+    );
+  }
+
+  Widget _dailyStatusChip(String val, String label, Color color) {
+    final sel = _dailyStatusFilter == val;
+    return Expanded(
+      child: InkWell(
+        onTap: () => setState(() => _dailyStatusFilter = val),
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          decoration: BoxDecoration(
+            color: sel ? color : color.withValues(alpha: 0.08),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: sel ? color : color.withValues(alpha: 0.3)),
+          ),
+          alignment: Alignment.center,
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.bold,
+              color: sel ? Colors.white : color,
+            ),
+          ),
+        ),
+      ),
     );
   }
 

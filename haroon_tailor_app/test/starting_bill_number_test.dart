@@ -288,5 +288,49 @@ void main() {
     // Legacy list is cleaned after migration
     expect(await LocalStorageService.getCuttingWorkers(), isEmpty);
   });
+
+  test('Daily wage worker attendance, extra charges with reason, and daily status tracking', () async {
+    final dailyWorker = await KarigarService.saveWorker(
+      name: 'Salim Helper',
+      role: 'Daily',
+      dailyRate: 500.0,
+    );
+    final int dwId = dailyWorker['id'] as int;
+    expect(dailyWorker['daily_rate'], equals(500.0));
+
+    final pendingWorker = await KarigarService.saveWorker(
+      name: 'Akram Master',
+      role: 'Stitching',
+      defaultGarment: 'Shirt',
+    );
+    final int pwId = pendingWorker['id'] as int;
+
+    // Half Day (0.5 * 500 = 250) + Extra Charges 100 (Overtime) - Advance 50 => Net = 300
+    await KarigarService.saveEntry(
+      workerId: dwId,
+      date: '2026-12-22',
+      workType: 'Daily',
+      rate: 500.0,
+      attendance: 'Half Day',
+      dayUnits: 0.5,
+      extraCharges: 100.0,
+      extraChargesReason: 'Overtime',
+      advance: 50.0,
+    );
+
+    final stmt = await KarigarService.computeMonthlyStatement(workerId: dwId, year: 2026, month: 12);
+    expect(stmt.monthEarned, equals(350.0));
+    expect(stmt.monthAdvance, equals(50.0));
+    expect(stmt.closingNet, equals(300.0));
+    expect(stmt.entries.first['extra_charges'], equals(100.0));
+    expect(stmt.entries.first['extra_charges_reason'], equals('Overtime'));
+    expect(stmt.entries.first['attendance'], equals('Half Day'));
+
+    // Daily status tracking check for 2026-12-22: dwId Done, pwId Pending
+    final statusMap = await KarigarService.computeDailyStatusMap('2026-12-22');
+    expect(statusMap.containsKey(dwId), isTrue);
+    expect(statusMap[dwId]!['earned'], equals(350.0));
+    expect(statusMap.containsKey(pwId), isFalse);
+  });
 }
 

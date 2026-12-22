@@ -104,8 +104,9 @@ class KarigarService {
     int? id,
     required String name,
     String mobile = '',
-    required String role, // 'Cutting' | 'Stitching'
-    required String defaultGarment,
+    required String role, // 'Cutting' | 'Stitching' | 'Daily'
+    String defaultGarment = '',
+    double dailyRate = 0.0,
   }) async {
     final workers = await getWorkers();
     int finalId = id ?? 0;
@@ -124,6 +125,7 @@ class KarigarService {
       'mobile': mobile.trim(),
       'role': role.trim(),
       'default_garment': defaultGarment.trim(),
+      'daily_rate': dailyRate,
       'updated_at': DateTime.now().toIso8601String(),
     };
 
@@ -303,12 +305,16 @@ class KarigarService {
     int? id,
     required int workerId,
     required String date, // YYYY-MM-DD
-    required String workType, // 'Cutting' | 'Stitching' | 'Advance'
+    required String workType, // 'Cutting' | 'Stitching' | 'Daily' | 'Advance'
     String garment = '',
     int quantity = 0,
     double rate = 0.0,
     double advance = 0.0,
     String note = '',
+    String attendance = '', // 'Full Day' | 'Half Day' | 'Absent'
+    double dayUnits = 0.0, // 1.0 | 0.5 | 0.0
+    double extraCharges = 0.0,
+    String extraChargesReason = '',
   }) async {
     final entries = await getEntries();
     int finalId = id ?? 0;
@@ -321,15 +327,26 @@ class KarigarService {
       finalId = maxId + 1;
     }
 
-    final double earned = quantity > 0 && rate > 0 ? quantity * rate : 0.0;
+    final cleanWorkType = workType.trim();
+    final double baseEarned = cleanWorkType == 'Daily'
+        ? (dayUnits > 0 && rate > 0 ? dayUnits * rate : 0.0)
+        : (quantity > 0 && rate > 0 ? quantity * rate : 0.0);
+    final double cleanExtra = extraCharges > 0 ? extraCharges : 0.0;
+    final double earned = baseEarned + cleanExtra;
+
     final record = <String, dynamic>{
       'id': finalId,
       'worker_id': workerId,
       'date': date.trim(),
-      'work_type': workType.trim(),
+      'work_type': cleanWorkType,
       'garment': garment.trim(),
       'quantity': quantity,
       'rate': rate,
+      'attendance': attendance.trim(),
+      'day_units': dayUnits,
+      'base_earned': baseEarned,
+      'extra_charges': cleanExtra,
+      'extra_charges_reason': extraChargesReason.trim(),
       'earned': earned,
       'advance': advance,
       'note': note.trim(),
@@ -460,5 +477,39 @@ class KarigarService {
       'total_pieces': totalPieces,
       'last_date': lastDate,
     };
+  }
+
+  /// Computes per-worker daily entry status for a given date ('YYYY-MM-DD')
+  /// so the UI can clearly highlight whose daily entry is Done vs Pending.
+  static Future<Map<int, Map<String, dynamic>>> computeDailyStatusMap(String dateStr) async {
+    final allEntries = await getEntries();
+    final Map<int, Map<String, dynamic>> statusMap = {};
+
+    for (final e in allEntries) {
+      if ((e['date'] ?? '').toString().trim() != dateStr) continue;
+      final wid = (e['worker_id'] as num?)?.toInt() ?? 0;
+      if (wid <= 0) continue;
+
+      final current = statusMap[wid] ?? {
+        'done': true,
+        'count': 0,
+        'earned': 0.0,
+        'advance': 0.0,
+        'pieces': 0,
+        'attendance': '',
+      };
+
+      current['count'] = (current['count'] as int) + 1;
+      current['earned'] = (current['earned'] as double) + ((e['earned'] as num?)?.toDouble() ?? 0.0);
+      current['advance'] = (current['advance'] as double) + ((e['advance'] as num?)?.toDouble() ?? 0.0);
+      current['pieces'] = (current['pieces'] as int) + ((e['quantity'] as num?)?.toInt() ?? 0);
+      final att = (e['attendance'] ?? '').toString().trim();
+      if (att.isNotEmpty) {
+        current['attendance'] = att;
+      }
+      statusMap[wid] = current;
+    }
+
+    return statusMap;
   }
 }

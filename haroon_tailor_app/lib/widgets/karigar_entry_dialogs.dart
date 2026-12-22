@@ -4,7 +4,7 @@ import 'package:intl/intl.dart';
 import '../services/karigar_service.dart';
 import '../services/local_storage_service.dart';
 
-/// Shared dialog to add or edit a Karigar (Cutting / Stitching worker)
+/// Shared dialog to add or edit a Karigar (Stitching / Cutting / Daily wage worker)
 Future<bool?> showKarigarWorkerDialog(
   BuildContext context, {
   Map<String, dynamic>? existingWorker,
@@ -12,8 +12,11 @@ Future<bool?> showKarigarWorkerDialog(
   final isEditing = existingWorker != null;
   final nameCtrl = TextEditingController(text: (existingWorker?['name'] ?? '').toString());
   final mobileCtrl = TextEditingController(text: (existingWorker?['mobile'] ?? '').toString());
+  final initDailyRate = (existingWorker?['daily_rate'] as num?)?.toDouble() ?? 0.0;
+  final dailyRateCtrl = TextEditingController(text: initDailyRate > 0 ? initDailyRate.toStringAsFixed(0) : '');
+
   String selectedRole = (existingWorker?['role'] ?? 'Stitching').toString();
-  if (selectedRole != 'Cutting' && selectedRole != 'Stitching') {
+  if (selectedRole != 'Cutting' && selectedRole != 'Stitching' && selectedRole != 'Daily') {
     selectedRole = 'Stitching';
   }
 
@@ -29,6 +32,18 @@ Future<bool?> showKarigarWorkerDialog(
     garments.add(defaultGarment);
   }
 
+  Color roleColor(String r) {
+    if (r == 'Cutting') return const Color(0xFF0F766E);
+    if (r == 'Daily') return const Color(0xFF7C3AED);
+    return const Color(0xFF1E40AF);
+  }
+
+  IconData roleIcon(String r) {
+    if (r == 'Cutting') return Icons.content_cut;
+    if (r == 'Daily') return Icons.today;
+    return Icons.checkroom;
+  }
+
   if (!context.mounted) return null;
   return await showDialog<bool>(
     context: context,
@@ -38,10 +53,7 @@ Future<bool?> showKarigarWorkerDialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           title: Row(
             children: [
-              Icon(
-                selectedRole == 'Cutting' ? Icons.content_cut : Icons.checkroom,
-                color: const Color(0xFF0F172A),
-              ),
+              Icon(roleIcon(selectedRole), color: const Color(0xFF0F172A)),
               const SizedBox(width: 8),
               Text(isEditing ? 'Worker Update Karein' : 'Naya Worker Jodein'),
             ],
@@ -74,25 +86,26 @@ Future<bool?> showKarigarWorkerDialog(
                 const Text('Kaam Ka Prakar (Work Type)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                 const SizedBox(height: 8),
                 Row(
-                  children: ['Stitching', 'Cutting'].map((role) {
+                  children: ['Stitching', 'Cutting', 'Daily'].map((role) {
                     final selected = selectedRole == role;
                     return Expanded(
                       child: Padding(
-                        padding: EdgeInsets.only(right: role == 'Stitching' ? 8 : 0),
+                        padding: EdgeInsets.only(right: role != 'Daily' ? 6 : 0),
                         child: ChoiceChip(
                           label: SizedBox(
                             width: double.infinity,
                             child: Text(
-                              role,
+                              role == 'Daily' ? 'Daily\n(Attendance)' : role,
                               textAlign: TextAlign.center,
                               style: TextStyle(
+                                fontSize: role == 'Daily' ? 10.5 : 12,
                                 color: selected ? Colors.white : Colors.black87,
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
                           ),
                           selected: selected,
-                          selectedColor: role == 'Cutting' ? const Color(0xFF0F766E) : const Color(0xFF1E40AF),
+                          selectedColor: roleColor(role),
                           onSelected: (_) => setDialogState(() => selectedRole = role),
                         ),
                       ),
@@ -100,23 +113,43 @@ Future<bool?> showKarigarWorkerDialog(
                   }).toList(),
                 ),
                 const SizedBox(height: 14),
-                const Text(
-                  'Default Kapda (Entry me apne-aap select hoga, baad me badal sakte hain)',
-                  style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
-                ),
-                const SizedBox(height: 6),
-                DropdownButtonFormField<String>(
-                  initialValue: defaultGarment,
-                  decoration: InputDecoration(
-                    labelText: 'Default Garment',
-                    prefixIcon: const Icon(Icons.style),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                if (selectedRole == 'Daily') ...[
+                  const Text(
+                    'Rozana Dihadi Rate (Full Day ka rate, Half Day apne-aap aadha calculate hoga)',
+                    style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
                   ),
-                  items: garments.map((g) => DropdownMenuItem(value: g, child: Text(g))).toList(),
-                  onChanged: (val) {
-                    if (val != null) setDialogState(() => defaultGarment = val);
-                  },
-                ),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: dailyRateCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*'))],
+                    decoration: InputDecoration(
+                      labelText: 'Daily Rate / Din (Rs.) *',
+                      hintText: 'Jaise: 500',
+                      prefixText: 'Rs. ',
+                      prefixIcon: const Icon(Icons.currency_rupee),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                  ),
+                ] else ...[
+                  const Text(
+                    'Default Kapda (Entry me apne-aap select hoga, baad me badal sakte hain)',
+                    style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                  ),
+                  const SizedBox(height: 6),
+                  DropdownButtonFormField<String>(
+                    initialValue: defaultGarment,
+                    decoration: InputDecoration(
+                      labelText: 'Default Garment',
+                      prefixIcon: const Icon(Icons.style),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                    items: garments.map((g) => DropdownMenuItem(value: g, child: Text(g))).toList(),
+                    onChanged: (val) {
+                      if (val != null) setDialogState(() => defaultGarment = val);
+                    },
+                  ),
+                ],
               ],
             ),
           ),
@@ -132,12 +165,20 @@ Future<bool?> showKarigarWorkerDialog(
                   );
                   return;
                 }
+                final parsedDaily = double.tryParse(dailyRateCtrl.text.trim()) ?? 0.0;
+                if (selectedRole == 'Daily' && parsedDaily <= 0) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Kripya Daily Rate (Rs.) bharein!'), backgroundColor: Colors.orange),
+                  );
+                  return;
+                }
                 await KarigarService.saveWorker(
                   id: existingWorker?['id'] as int?,
                   name: cleanName,
                   mobile: mobileCtrl.text.trim(),
                   role: selectedRole,
-                  defaultGarment: defaultGarment,
+                  defaultGarment: selectedRole == 'Daily' ? '' : defaultGarment,
+                  dailyRate: selectedRole == 'Daily' ? parsedDaily : 0.0,
                 );
                 if (ctx.mounted) Navigator.pop(ctx, true);
               },
@@ -150,8 +191,8 @@ Future<bool?> showKarigarWorkerDialog(
   );
 }
 
-/// Shared modal bottom sheet to record daily Work (Cutting/Stitching) & Advance
-/// with automatic pre-filled rates + live calculation + runtime overrides.
+/// Shared modal bottom sheet to record daily Work (Cutting / Stitching / Daily Attendance),
+/// Extra Charges + Reason, and Advance with automatic live calculation.
 Future<bool?> showKarigarEntrySheet(
   BuildContext context, {
   int? initialWorkerId,
@@ -191,11 +232,9 @@ Future<bool?> showKarigarEntrySheet(
 
   final initWorker = findWorker(selectedWorkerId);
   String selectedWorkType = (existingEntry?['work_type'] ?? initWorker['role'] ?? 'Stitching').toString();
-  if (selectedWorkType != 'Cutting' && selectedWorkType != 'Stitching') {
-    selectedWorkType = (initWorker['role'] ?? 'Stitching').toString();
-    if (selectedWorkType != 'Cutting' && selectedWorkType != 'Stitching') {
-      selectedWorkType = 'Stitching';
-    }
+  if (selectedWorkType != 'Cutting' && selectedWorkType != 'Stitching' && selectedWorkType != 'Daily') {
+    final fallbackRole = (initWorker['role'] ?? 'Stitching').toString();
+    selectedWorkType = (fallbackRole == 'Cutting' || fallbackRole == 'Daily') ? fallbackRole : 'Stitching';
   }
 
   String selectedGarment = (existingEntry?['garment'] ?? initWorker['default_garment'] ?? garments.first).toString().trim();
@@ -205,6 +244,17 @@ Future<bool?> showKarigarEntrySheet(
   if (selectedGarment.isEmpty) selectedGarment = garments.first;
   if (!garments.contains(selectedGarment)) garments.add(selectedGarment);
 
+  String selectedAttendance = (existingEntry?['attendance'] ?? 'Full Day').toString().trim();
+  if (selectedAttendance != 'Full Day' && selectedAttendance != 'Half Day' && selectedAttendance != 'Absent') {
+    selectedAttendance = 'Full Day';
+  }
+
+  double attendanceToUnits(String att) {
+    if (att == 'Full Day') return 1.0;
+    if (att == 'Half Day') return 0.5;
+    return 0.0;
+  }
+
   DateTime selectedDate = initialDate ?? DateTime.now();
   if (existingEntry?['date'] != null) {
     final parsed = DateTime.tryParse(existingEntry!['date'].toString());
@@ -212,12 +262,21 @@ Future<bool?> showKarigarEntrySheet(
   }
 
   final initQty = (existingEntry?['quantity'] as num?)?.toInt() ?? 0;
-  final initRate = (existingEntry?['rate'] as num?)?.toDouble() ??
-      KarigarService.lookupRate(commonRates, selectedWorkType, selectedGarment);
+  double initRate;
+  if (existingEntry?['rate'] != null && (existingEntry!['rate'] as num).toDouble() > 0) {
+    initRate = (existingEntry['rate'] as num).toDouble();
+  } else if (selectedWorkType == 'Daily') {
+    initRate = (initWorker['daily_rate'] as num?)?.toDouble() ?? 0.0;
+  } else {
+    initRate = KarigarService.lookupRate(commonRates, selectedWorkType, selectedGarment);
+  }
   final initAdv = (existingEntry?['advance'] as num?)?.toDouble() ?? 0.0;
+  final initExtra = (existingEntry?['extra_charges'] as num?)?.toDouble() ?? 0.0;
 
   final qtyCtrl = TextEditingController(text: initQty > 0 ? initQty.toString() : '');
   final rateCtrl = TextEditingController(text: initRate > 0 ? initRate.toStringAsFixed(0) : '');
+  final extraCtrl = TextEditingController(text: initExtra > 0 ? initExtra.toStringAsFixed(0) : '');
+  final extraReasonCtrl = TextEditingController(text: (existingEntry?['extra_charges_reason'] ?? '').toString());
   final advCtrl = TextEditingController(text: initAdv > 0 ? initAdv.toStringAsFixed(0) : '');
   final noteCtrl = TextEditingController(text: (existingEntry?['note'] ?? '').toString());
 
@@ -232,24 +291,42 @@ Future<bool?> showKarigarEntrySheet(
       builder: (ctx, setSheetState) {
         final int qty = int.tryParse(qtyCtrl.text.trim()) ?? 0;
         final double rate = double.tryParse(rateCtrl.text.trim()) ?? 0.0;
+        final double extra = double.tryParse(extraCtrl.text.trim()) ?? 0.0;
         final double adv = double.tryParse(advCtrl.text.trim()) ?? 0.0;
-        final double earned = qty > 0 && rate > 0 ? qty * rate : 0.0;
+        final double dayUnits = selectedWorkType == 'Daily' ? attendanceToUnits(selectedAttendance) : 0.0;
+
+        final double baseEarned = selectedWorkType == 'Daily'
+            ? (dayUnits > 0 && rate > 0 ? dayUnits * rate : 0.0)
+            : (qty > 0 && rate > 0 ? qty * rate : 0.0);
+        final double totalEarned = baseEarned + (extra > 0 ? extra : 0.0);
+
         final double currentNet = (workerSummary['net_balance'] as num?)?.toDouble() ?? 0.0;
         final double oldEntryDelta = isEditing
             ? (((existingEntry['earned'] as num?)?.toDouble() ?? 0.0) -
                 ((existingEntry['advance'] as num?)?.toDouble() ?? 0.0))
             : 0.0;
-        final double projectedBalance = currentNet - oldEntryDelta + (earned - adv);
+        final double projectedBalance = currentNet - oldEntryDelta + (totalEarned - adv);
 
-        void applyAutoRate(String role, String garment) {
-          final autoRate = KarigarService.lookupRate(commonRates, role, garment);
-          rateCtrl.text = autoRate > 0 ? autoRate.toStringAsFixed(0) : '';
+        void applyAutoRate(String role, String garment, Map<String, dynamic> worker) {
+          if (role == 'Daily') {
+            final dr = (worker['daily_rate'] as num?)?.toDouble() ?? 0.0;
+            rateCtrl.text = dr > 0 ? dr.toStringAsFixed(0) : '';
+          } else {
+            final autoRate = KarigarService.lookupRate(commonRates, role, garment);
+            rateCtrl.text = autoRate > 0 ? autoRate.toStringAsFixed(0) : '';
+          }
+        }
+
+        Color chipColor(String r) {
+          if (r == 'Cutting') return const Color(0xFF0F766E);
+          if (r == 'Daily') return const Color(0xFF7C3AED);
+          return const Color(0xFF1E40AF);
         }
 
         return Padding(
           padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
           child: Container(
-            constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.9),
+            constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.92),
             decoration: const BoxDecoration(
               color: Color(0xFFF8FAFC),
               borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
@@ -271,7 +348,7 @@ Future<bool?> showKarigarEntrySheet(
                           const Icon(Icons.edit_calendar, color: Colors.white, size: 20),
                           const SizedBox(width: 8),
                           Text(
-                            isEditing ? 'Entry Sudharein' : 'Kaam / Advance Entry',
+                            isEditing ? 'Entry Sudharein' : 'Kaam / Attendance & Advance Entry',
                             style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
                           ),
                         ],
@@ -289,7 +366,7 @@ Future<bool?> showKarigarEntrySheet(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // 1. Worker Selection + Date Row
+                        // 1. Worker Selection
                         DropdownButtonFormField<int>(
                           initialValue: selectedWorkerId,
                           decoration: InputDecoration(
@@ -303,10 +380,14 @@ Future<bool?> showKarigarEntrySheet(
                             final wid = (w['id'] as num).toInt();
                             final role = (w['role'] ?? 'Stitching').toString();
                             final defG = (w['default_garment'] ?? '').toString();
+                            final dr = (w['daily_rate'] as num?)?.toDouble() ?? 0.0;
+                            final sub = role == 'Daily' && dr > 0
+                                ? '₹${dr.toStringAsFixed(0)}/day'
+                                : defG;
                             return DropdownMenuItem(
                               value: wid,
                               child: Text(
-                                '${w['name']} ($role${defG.isNotEmpty ? ' • $defG' : ''})',
+                                '${w['name']} ($role${sub.isNotEmpty ? ' • $sub' : ''})',
                                 overflow: TextOverflow.ellipsis,
                               ),
                             );
@@ -318,7 +399,7 @@ Future<bool?> showKarigarEntrySheet(
                             setSheetState(() {
                               selectedWorkerId = val;
                               var nextRole = (w['role'] ?? 'Stitching').toString();
-                              if (nextRole != 'Cutting' && nextRole != 'Stitching') {
+                              if (nextRole != 'Cutting' && nextRole != 'Stitching' && nextRole != 'Daily') {
                                 nextRole = 'Stitching';
                               }
                               selectedWorkType = nextRole;
@@ -327,7 +408,7 @@ Future<bool?> showKarigarEntrySheet(
                                 if (!garments.contains(defG)) garments.add(defG);
                                 selectedGarment = defG;
                               }
-                              applyAutoRate(selectedWorkType, selectedGarment);
+                              applyAutoRate(selectedWorkType, selectedGarment, w);
                               workerSummary = sum;
                             });
                           },
@@ -375,31 +456,33 @@ Future<bool?> showKarigarEntrySheet(
                         ),
                         const SizedBox(height: 12),
 
-                        // 2. Work Type Runtime Toggle + Garment Override
+                        // 2. Work Type Runtime Toggle
                         Row(
-                          children: ['Stitching', 'Cutting'].map((role) {
+                          children: ['Stitching', 'Cutting', 'Daily'].map((role) {
                             final sel = selectedWorkType == role;
                             return Expanded(
                               child: Padding(
-                                padding: EdgeInsets.only(right: role == 'Stitching' ? 8 : 0),
+                                padding: EdgeInsets.only(right: role != 'Daily' ? 6 : 0),
                                 child: ChoiceChip(
                                   label: SizedBox(
                                     width: double.infinity,
                                     child: Text(
-                                      role,
+                                      role == 'Daily' ? 'Daily Wage' : role,
                                       textAlign: TextAlign.center,
                                       style: TextStyle(
+                                        fontSize: 12,
                                         color: sel ? Colors.white : Colors.black87,
                                         fontWeight: FontWeight.bold,
                                       ),
                                     ),
                                   ),
                                   selected: sel,
-                                  selectedColor: role == 'Cutting' ? const Color(0xFF0F766E) : const Color(0xFF1E40AF),
+                                  selectedColor: chipColor(role),
                                   onSelected: (_) {
+                                    final w = findWorker(selectedWorkerId);
                                     setSheetState(() {
                                       selectedWorkType = role;
-                                      applyAutoRate(selectedWorkType, selectedGarment);
+                                      applyAutoRate(selectedWorkType, selectedGarment, w);
                                     });
                                   },
                                 ),
@@ -409,56 +492,131 @@ Future<bool?> showKarigarEntrySheet(
                         ),
                         const SizedBox(height: 12),
 
-                        // Garment Dropdown (default selected, runtime changeable!)
-                        DropdownButtonFormField<String>(
-                          key: ValueKey('garment_${selectedWorkerId}_$selectedGarment'),
-                          initialValue: selectedGarment,
-                          decoration: InputDecoration(
-                            labelText: 'Kapda (Runtime Changeable)',
-                            prefixIcon: const Icon(Icons.checkroom),
-                            filled: true,
-                            fillColor: Colors.white,
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                        // 3A. Attendance selector for Daily worker OR 3B. Garment + Qty for Cutting/Stitching
+                        if (selectedWorkType == 'Daily') ...[
+                          const Text('Aaj Ki Haziri (Attendance)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: ['Full Day', 'Half Day', 'Absent'].map((att) {
+                              final sel = selectedAttendance == att;
+                              Color attColor = Colors.green.shade700;
+                              if (att == 'Half Day') attColor = Colors.orange.shade700;
+                              if (att == 'Absent') attColor = Colors.red.shade700;
+                              return Expanded(
+                                child: Padding(
+                                  padding: EdgeInsets.only(right: att != 'Absent' ? 6 : 0),
+                                  child: ChoiceChip(
+                                    label: SizedBox(
+                                      width: double.infinity,
+                                      child: Text(
+                                        att == 'Full Day'
+                                            ? 'Full Day'
+                                            : (att == 'Half Day' ? 'Half Day' : 'Absent'),
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: sel ? Colors.white : Colors.black87,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                    ),
+                                    selected: sel,
+                                    selectedColor: attColor,
+                                    onSelected: (_) => setSheetState(() => selectedAttendance = att),
+                                  ),
+                                ),
+                              );
+                            }).toList(),
                           ),
-                          items: garments.map((g) => DropdownMenuItem(value: g, child: Text(g))).toList(),
-                          onChanged: (val) {
-                            if (val != null) {
-                              setSheetState(() {
-                                selectedGarment = val;
-                                applyAutoRate(selectedWorkType, val);
-                              });
-                            }
-                          },
-                        ),
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: rateCtrl,
+                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*'))],
+                            decoration: InputDecoration(
+                              labelText: 'Daily Rate / Din (Rs.)',
+                              prefixText: 'Rs. ',
+                              prefixIcon: const Icon(Icons.currency_rupee, size: 18),
+                              filled: true,
+                              fillColor: Colors.white,
+                              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                            onChanged: (_) => setSheetState(() {}),
+                          ),
+                        ] else ...[
+                          DropdownButtonFormField<String>(
+                            key: ValueKey('garment_${selectedWorkerId}_$selectedGarment'),
+                            initialValue: selectedGarment,
+                            decoration: InputDecoration(
+                              labelText: 'Kapda (Runtime Changeable)',
+                              prefixIcon: const Icon(Icons.checkroom),
+                              filled: true,
+                              fillColor: Colors.white,
+                              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                            items: garments.map((g) => DropdownMenuItem(value: g, child: Text(g))).toList(),
+                            onChanged: (val) {
+                              if (val != null) {
+                                final w = findWorker(selectedWorkerId);
+                                setSheetState(() {
+                                  selectedGarment = val;
+                                  applyAutoRate(selectedWorkType, val, w);
+                                });
+                              }
+                            },
+                          ),
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: TextFormField(
+                                  controller: qtyCtrl,
+                                  keyboardType: TextInputType.number,
+                                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                                  decoration: InputDecoration(
+                                    labelText: 'Quantity (Piece)',
+                                    hintText: '0',
+                                    prefixIcon: const Icon(Icons.tag, size: 18),
+                                    filled: true,
+                                    fillColor: Colors.white,
+                                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                                  ),
+                                  onChanged: (_) => setSheetState(() {}),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: TextFormField(
+                                  controller: rateCtrl,
+                                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                  inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*'))],
+                                  decoration: InputDecoration(
+                                    labelText: 'Rate / Piece (Rs.)',
+                                    prefixText: 'Rs. ',
+                                    filled: true,
+                                    fillColor: Colors.white,
+                                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                                  ),
+                                  onChanged: (_) => setSheetState(() {}),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
                         const SizedBox(height: 12),
 
-                        // 3. Quantity & Auto Rate Row
+                        // 4. Extra Charges + Extra Charges Reason (for ALL worker types!)
                         Row(
                           children: [
                             Expanded(
+                              flex: 2,
                               child: TextFormField(
-                                controller: qtyCtrl,
-                                keyboardType: TextInputType.number,
-                                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                                decoration: InputDecoration(
-                                  labelText: 'Quantity (Piece)',
-                                  hintText: '0',
-                                  prefixIcon: const Icon(Icons.tag, size: 18),
-                                  filled: true,
-                                  fillColor: Colors.white,
-                                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                                ),
-                                onChanged: (_) => setSheetState(() {}),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: TextFormField(
-                                controller: rateCtrl,
+                                controller: extraCtrl,
                                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                                 inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*'))],
                                 decoration: InputDecoration(
-                                  labelText: 'Rate / Piece (Rs.)',
+                                  labelText: 'Extra Charges',
+                                  hintText: '0',
                                   prefixText: 'Rs. ',
                                   filled: true,
                                   fillColor: Colors.white,
@@ -467,11 +625,25 @@ Future<bool?> showKarigarEntrySheet(
                                 onChanged: (_) => setSheetState(() {}),
                               ),
                             ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              flex: 3,
+                              child: TextFormField(
+                                controller: extraReasonCtrl,
+                                decoration: InputDecoration(
+                                  labelText: 'Extra Charges Reason',
+                                  hintText: 'Overtime, Bonus, Kaaj...',
+                                  filled: true,
+                                  fillColor: Colors.white,
+                                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                                ),
+                              ),
+                            ),
                           ],
                         ),
                         const SizedBox(height: 12),
 
-                        // 4. Advance Paid Field
+                        // 5. Advance Paid Field
                         TextFormField(
                           controller: advCtrl,
                           keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -502,7 +674,7 @@ Future<bool?> showKarigarEntrySheet(
                         ),
                         const SizedBox(height: 14),
 
-                        // 5. Live Calculation Card
+                        // 6. Live Calculation Card
                         Container(
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
@@ -515,16 +687,31 @@ Future<bool?> showKarigarEntrySheet(
                               Row(
                                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                 children: [
-                                  const Text('Is Kaam Ki Kamai (Qty × Rate):', style: TextStyle(fontSize: 13)),
-                                  Text('Rs. ${earned.toStringAsFixed(0)}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF0F766E))),
+                                  Text(
+                                    selectedWorkType == 'Daily'
+                                        ? 'Dihadi Kamai ($selectedAttendance):'
+                                        : 'Kaam Ki Kamai (Qty × Rate):',
+                                    style: const TextStyle(fontSize: 13),
+                                  ),
+                                  Text('Rs. ${baseEarned.toStringAsFixed(0)}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF0F766E))),
                                 ],
                               ),
+                              if (extra > 0) ...[
+                                const SizedBox(height: 4),
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    const Text('Extra Charges:', style: TextStyle(fontSize: 13)),
+                                    Text('+ Rs. ${extra.toStringAsFixed(0)}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFF0F766E))),
+                                  ],
+                                ),
+                              ],
                               const SizedBox(height: 4),
                               Row(
                                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                 children: [
                                   const Text('Advance / Paid Diya:', style: TextStyle(fontSize: 13)),
-                                  Text('Rs. ${adv.toStringAsFixed(0)}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFFD97706))),
+                                  Text('Rs. ${adv.toStringAsFixed(0)}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xFFD97706))),
                                 ],
                               ),
                               const Divider(height: 14),
@@ -572,19 +759,29 @@ Future<bool?> showKarigarEntrySheet(
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                       ),
                       onPressed: () async {
-                        if (qty <= 0 && adv <= 0) {
+                        final isDaily = selectedWorkType == 'Daily';
+                        if (!isDaily && qty <= 0 && adv <= 0 && extra <= 0) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
-                              content: Text('Quantity ya Advance me se kam se kam ek value bharein!'),
+                              content: Text('Quantity, Extra Charges ya Advance me se kam se kam ek value bharein!'),
                               backgroundColor: Colors.orange,
                             ),
                           );
                           return;
                         }
-                        if (qty > 0 && rate <= 0) {
+                        if (!isDaily && qty > 0 && rate <= 0) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
                               content: Text('Kripya per-piece Rate (Rs.) bharein!'),
+                              backgroundColor: Colors.orange,
+                            ),
+                          );
+                          return;
+                        }
+                        if (isDaily && dayUnits > 0 && rate <= 0) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Kripya Daily Rate (Rs.) bharein!'),
                               backgroundColor: Colors.orange,
                             ),
                           );
@@ -595,10 +792,16 @@ Future<bool?> showKarigarEntrySheet(
                           id: existingEntry?['id'] as int?,
                           workerId: selectedWorkerId,
                           date: DateFormat('yyyy-MM-dd').format(selectedDate),
-                          workType: qty > 0 ? selectedWorkType : 'Advance',
-                          garment: qty > 0 ? selectedGarment : '',
-                          quantity: qty,
-                          rate: qty > 0 ? rate : 0.0,
+                          workType: isDaily
+                              ? 'Daily'
+                              : (qty > 0 ? selectedWorkType : 'Advance'),
+                          garment: (!isDaily && qty > 0) ? selectedGarment : '',
+                          quantity: isDaily ? 0 : qty,
+                          rate: (isDaily && dayUnits > 0) || (!isDaily && qty > 0) ? rate : 0.0,
+                          attendance: isDaily ? selectedAttendance : '',
+                          dayUnits: isDaily ? dayUnits : 0.0,
+                          extraCharges: extra,
+                          extraChargesReason: extraReasonCtrl.text.trim(),
                           advance: adv,
                           note: noteCtrl.text.trim(),
                         );

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'screens/dashboard_screen.dart';
 import 'screens/orders_screen.dart';
@@ -159,7 +160,47 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
       SettingsScreen(onThemeChanged: widget.onThemeChanged),
     ];
 
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        if (_currentIndex != 0) {
+          _onTabTapped(0);
+          return;
+        }
+        final shouldExit = await showDialog<bool>(
+          context: context,
+          builder: (dCtx) => AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            title: const Row(
+              children: [
+                Icon(Icons.exit_to_app, color: Colors.orange, size: 26),
+                SizedBox(width: 8),
+                Text('App Band Karein?'),
+              ],
+            ),
+            content: const Text(
+              'Kya aap sachme Haroon Tailor app se bahar jana (exit karna) chahte hain?',
+              style: TextStyle(fontSize: 14),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dCtx, false),
+                child: const Text('Nahi (Continue)', style: TextStyle(fontWeight: FontWeight.bold)),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+                onPressed: () => Navigator.pop(dCtx, true),
+                child: const Text('Haan, Band Karein', style: TextStyle(color: Colors.white)),
+              ),
+            ],
+          ),
+        );
+        if (shouldExit == true) {
+          SystemNavigator.pop();
+        }
+      },
+      child: Scaffold(
       drawer: Drawer(
         child: ListView(
           padding: EdgeInsets.zero,
@@ -267,6 +308,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
           ],
         ),
       ),
+    ),
     );
   }
 

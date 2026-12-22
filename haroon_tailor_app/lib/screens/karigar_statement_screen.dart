@@ -329,24 +329,34 @@ class _KarigarStatementScreenState extends State<KarigarStatementScreen> {
                 final runBal = (e['running_balance'] as num?)?.toDouble() ?? 0.0;
                 final workType = (e['work_type'] ?? '').toString();
                 final garment = (e['garment'] ?? '').toString();
+                final att = (e['attendance'] ?? '').toString().trim();
+                final extra = (e['extra_charges'] as num?)?.toDouble() ?? 0.0;
+                final extraReason = (e['extra_charges_reason'] ?? '').toString().trim();
                 final note = (e['note'] ?? '').toString().trim();
 
                 final detailParts = <String>[];
-                if (qty > 0) {
+                if (workType == 'Daily') {
+                  detailParts.add('Daily: ${att.isNotEmpty ? att : "Attendance"}');
+                } else if (qty > 0) {
                   detailParts.add('$workType: $garment');
+                } else if (extra > 0) {
+                  detailParts.add('Extra Charges');
                 } else {
                   detailParts.add('Advance / Payment');
                 }
+                if (extra > 0) {
+                  detailParts.add('+Extra Rs.${extra.toStringAsFixed(0)}${extraReason.isNotEmpty ? " ($extraReason)" : ""}');
+                }
                 if (note.isNotEmpty) {
-                  detailParts.add('($note)');
+                  detailParts.add('[$note]');
                 }
 
                 return pw.TableRow(
                   children: [
                     _pdfCell(_formatDateShort((e['date'] ?? '').toString())),
                     _pdfCell(detailParts.join(' ')),
-                    _pdfCell(qty > 0 ? '$qty' : '-', align: pw.TextAlign.center),
-                    _pdfCell(qty > 0 && rate > 0 ? rate.toStringAsFixed(0) : '-', align: pw.TextAlign.right),
+                    _pdfCell(workType == 'Daily' ? (att == 'Full Day' ? '1d' : (att == 'Half Day' ? '0.5d' : '0d')) : (qty > 0 ? '$qty' : '-'), align: pw.TextAlign.center),
+                    _pdfCell(rate > 0 ? rate.toStringAsFixed(0) : '-', align: pw.TextAlign.right),
                     _pdfCell(earned > 0 ? earned.toStringAsFixed(0) : '-', align: pw.TextAlign.right),
                     _pdfCell(adv > 0 ? adv.toStringAsFixed(0) : '-', align: pw.TextAlign.right),
                     _pdfCell(pdfBalShort(runBal), bold: true, align: pw.TextAlign.right),
@@ -697,7 +707,21 @@ class _KarigarStatementScreenState extends State<KarigarStatementScreen> {
                             final runBal = (e['running_balance'] as num?)?.toDouble() ?? 0.0;
                             final workType = (e['work_type'] ?? '').toString();
                             final garment = (e['garment'] ?? '').toString();
+                            final att = (e['attendance'] ?? '').toString().trim();
+                            final extra = (e['extra_charges'] as num?)?.toDouble() ?? 0.0;
+                            final extraReason = (e['extra_charges_reason'] ?? '').toString().trim();
                             final note = (e['note'] ?? '').toString().trim();
+
+                            String headline;
+                            if (workType == 'Daily') {
+                              headline = 'Daily • $att${rate > 0 ? ' (₹${rate.toStringAsFixed(0)}/day)' : ''}';
+                            } else if (qty > 0) {
+                              headline = '$workType • $garment ($qty × ₹${rate.toStringAsFixed(0)})';
+                            } else if (extra > 0) {
+                              headline = 'Extra Charges';
+                            } else {
+                              headline = 'Advance / Payment';
+                            }
 
                             return Card(
                               elevation: 0,
@@ -714,25 +738,30 @@ class _KarigarStatementScreenState extends State<KarigarStatementScreen> {
                                     Row(
                                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                       children: [
-                                        Row(
-                                          children: [
-                                            Container(
-                                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                              decoration: BoxDecoration(
-                                                color: const Color(0xFF0F172A),
-                                                borderRadius: BorderRadius.circular(6),
+                                        Expanded(
+                                          child: Row(
+                                            children: [
+                                              Container(
+                                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                                decoration: BoxDecoration(
+                                                  color: const Color(0xFF0F172A),
+                                                  borderRadius: BorderRadius.circular(6),
+                                                ),
+                                                child: Text(
+                                                  _formatDateShort((e['date'] ?? '').toString()),
+                                                  style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                                                ),
                                               ),
-                                              child: Text(
-                                                _formatDateShort((e['date'] ?? '').toString()),
-                                                style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                                              const SizedBox(width: 8),
+                                              Expanded(
+                                                child: Text(
+                                                  headline,
+                                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
+                                                  overflow: TextOverflow.ellipsis,
+                                                ),
                                               ),
-                                            ),
-                                            const SizedBox(width: 8),
-                                            Text(
-                                              qty > 0 ? '$workType • $garment ($qty × ₹${rate.toStringAsFixed(0)})' : 'Advance / Payment',
-                                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
-                                            ),
-                                          ],
+                                            ],
+                                          ),
                                         ),
                                         Row(
                                           mainAxisSize: MainAxisSize.min,
@@ -760,6 +789,13 @@ class _KarigarStatementScreenState extends State<KarigarStatementScreen> {
                                         ),
                                       ],
                                     ),
+                                    if (extra > 0) ...[
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        'Extra: +₹${extra.toStringAsFixed(0)}${extraReason.isNotEmpty ? ' ($extraReason)' : ''}',
+                                        style: const TextStyle(color: Color(0xFF0F766E), fontWeight: FontWeight.w600, fontSize: 12),
+                                      ),
+                                    ],
                                     if (note.isNotEmpty) ...[
                                       const SizedBox(height: 4),
                                       Text('Note: $note', style: TextStyle(color: Colors.grey.shade700, fontSize: 12)),
