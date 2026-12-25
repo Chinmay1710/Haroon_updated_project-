@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:haroon_tailor_app/services/local_storage_service.dart';
 import 'package:haroon_tailor_app/services/karigar_service.dart';
+import 'package:haroon_tailor_app/services/api_service.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -331,6 +332,46 @@ void main() {
     expect(statusMap.containsKey(dwId), isTrue);
     expect(statusMap[dwId]!['earned'], equals(350.0));
     expect(statusMap.containsKey(pwId), isFalse);
+  });
+
+  test('Recent activity timestamps put latest completed order at top of deliveries and support bulk deliver', () async {
+    final o1 = await LocalStorageService.saveOrderOffline({
+      'order_number': 'Bill-000010',
+      'customer_name': 'First',
+      'total_amount': 500.0,
+      'items': [],
+    });
+    final o2 = await LocalStorageService.saveOrderOffline({
+      'order_number': 'Bill-000011',
+      'customer_name': 'Second',
+      'total_amount': 600.0,
+      'items': [],
+    });
+    final id1 = o1['id'] as int;
+    final id2 = o2['id'] as int;
+
+    // Mark o2 complete first, then o1 complete later -> o1 must be at top of deliveries!
+    await LocalStorageService.updateOrderStatusOffline(orderId: id2, status: 'STITCHING_COMPLETE');
+    await Future.delayed(const Duration(milliseconds: 20));
+    await LocalStorageService.updateOrderStatusOffline(orderId: id1, status: 'STITCHING_COMPLETE');
+
+    await LocalStorageService.setOfflineMode(true);
+    final deliveriesData = await ApiService.getDeliveriesDashboard();
+    final list = deliveriesData['deliveries'] as List;
+    expect(list.first['id'], equals(id1));
+    expect(list.first['completed_at'], isNotNull);
+
+    // Bulk mark both as DELIVERED
+    await LocalStorageService.updateOrderStatusOffline(orderId: id1, status: 'DELIVERED');
+    await LocalStorageService.updateOrderStatusOffline(orderId: id2, status: 'DELIVERED');
+
+    final orders = await LocalStorageService.getCachedOrders();
+    for (final o in orders!) {
+      if (o['id'] == id1 || o['id'] == id2) {
+        expect(o['status'], equals('DELIVERED'));
+        expect(o['delivered_at'], isNotNull);
+      }
+    }
   });
 }
 

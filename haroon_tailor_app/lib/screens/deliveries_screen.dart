@@ -18,6 +18,31 @@ class DeliveriesScreenState extends State<DeliveriesScreen> {
   List<dynamic> _deliveries = [];
   List<dynamic> _filteredDeliveries = [];
   final TextEditingController _searchCtrl = TextEditingController();
+  bool _isSelectMode = false;
+  bool _isBulkDelivering = false;
+  final Set<int> _selectedOrderIds = {};
+
+  int _resolveOrderId(dynamic d) {
+    if (d is! Map) return 0;
+    int orderId = int.tryParse((d['id'] ?? '').toString()) ?? 0;
+    if (orderId <= 0) {
+      final bDigits = RegExp(r'\d+').allMatches((d['order_number'] ?? '').toString()).lastOrNull?.group(0);
+      if (bDigits != null) orderId = int.tryParse(bDigits) ?? 0;
+    }
+    return orderId;
+  }
+
+  DateTime? _parseRecentTime(dynamic o) {
+    if (o is! Map) return null;
+    for (final k in ['completed_at', 'partial_at', 'updated_at']) {
+      final v = o[k];
+      if (v != null && v.toString().trim().isNotEmpty) {
+        final parsed = DateTime.tryParse(v.toString().trim());
+        if (parsed != null) return parsed;
+      }
+    }
+    return null;
+  }
 
   void reloadDeliveries() {
     _loadDeliveries();
@@ -81,6 +106,140 @@ class DeliveriesScreenState extends State<DeliveriesScreen> {
         final itemsStr = _formatItems(d).toLowerCase();
         return custName.contains(q) || orderNum.contains(q) || itemsStr.contains(q);
       }).toList();
+    }
+
+    // Show most recently completed / updated deliveries at the top
+    _filteredDeliveries.sort((a, b) {
+      final tA = _parseRecentTime(a);
+      final tB = _parseRecentTime(b);
+      if (tA != null && tB != null) {
+        final cmp = tB.compareTo(tA);
+        if (cmp != 0) return cmp;
+      } else if (tB != null) {
+        return 1;
+      } else if (tA != null) {
+        return -1;
+      }
+      return _resolveOrderId(b).compareTo(_resolveOrderId(a));
+    });
+  }
+
+  void _toggleSelectMode() {
+    setState(() {
+      _isSelectMode = !_isSelectMode;
+      if (!_isSelectMode) _selectedOrderIds.clear();
+    });
+  }
+
+  void _toggleOrderSelection(int orderId) {
+    setState(() {
+      if (_selectedOrderIds.contains(orderId)) {
+        _selectedOrderIds.remove(orderId);
+      } else {
+        _selectedOrderIds.add(orderId);
+      }
+    });
+  }
+
+  void _selectAllVisible() {
+    final selectableIds = _filteredDeliveries
+        .where((d) => d is Map && d['status'] != 'DELIVERED')
+        .map((d) => _resolveOrderId(d))
+        .where((id) => id > 0)
+        .toSet();
+    setState(() {
+      if (_selectedOrderIds.length == selectableIds.length && selectableIds.isNotEmpty) {
+        _selectedOrderIds.clear();
+      } else {
+        _selectedOrderIds
+          ..clear()
+          ..addAll(selectableIds);
+      }
+    });
+  }
+
+  Future<void> _handleBulkDeliver() async {
+    if (_selectedOrderIds.isEmpty || _isBulkDelivering) return;
+
+    final selectedOrders = _deliveries.where((d) {
+      final id = _resolveOrderId(d);
+      return _selectedOrderIds.contains(id) && d['status'] != 'DELIVERED';
+    }).toList();
+    if (selectedOrders.isEmpty) return;
+
+    final totalDue = selectedOrders.fold<double>(
+      0.0,
+      (sum, d) => sum + (double.tryParse((d['remaining_amount'] ?? 0).toString()) ?? 0.0),
+    );
+    final currency = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 0);
+
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: [
+            const Icon(Icons.done_all, color: Color(0xFF059669)),
+            const SizedBox(width: 8),
+            Text('${selectedOrders.length} Orders Deliver?'),
+          ],
+        ),
+        content: Text(
+          totalDue > 0
+              ? 'Kya aap selected ${selectedOrders.length} orders ko DELIVERED mark karna chahte hain?\n\nBaqaya ${currency.format(totalDue)} Pending Payments me surakshit rahega.'
+              : 'Kya aap selected ${selectedOrders.length} orders ko DELIVERED mark karna chahte hain?',
+          style: const TextStyle(fontSize: 14),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF059669)),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Yes, Deliver All', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm != true) return;
+
+    setState(() => _isBulkDelivering = true);
+    int deliveredCount = 0;
+    try {
+      for (final d in selectedOrders) {
+        final oid = _resolveOrderId(d);
+        if (oid > 0) {
+          await ApiService.updateOrderStatus(
+            orderId: oid,
+            status: 'DELIVERED',
+            sendWhatsapp: false,
+          );
+          deliveredCount++;
+        }
+      }
+      if (mounted) {
+        setState(() {
+          _isSelectMode = false;
+          _selectedOrderIds.clear();
+          _isBulkDelivering = false;
+        });
+        await _loadDeliveries();
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('$deliveredCount orders DELIVERED mark ho gaye!'),
+              backgroundColor: const Color(0xFF059669),
+            ),
+          );
+        }
+      }
+    } catch (err) {
+      if (mounted) {
+        setState(() => _isBulkDelivering = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Bulk deliver error: $err'), backgroundColor: Colors.red),
+        );
+      }
     }
   }
 
@@ -338,12 +497,64 @@ class DeliveriesScreenState extends State<DeliveriesScreen> {
       backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
         backgroundColor: const Color(0xFF0F172A),
-        title: const Text('Deliveries (Ready & Due)', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+        title: Text(
+          _isSelectMode ? '${_selectedOrderIds.length} Selected' : 'Deliveries (Ready & Due)',
+          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+        ),
+        leading: _isSelectMode
+            ? IconButton(
+                icon: const Icon(Icons.close, color: Colors.white),
+                onPressed: _toggleSelectMode,
+              )
+            : null,
         elevation: 0,
         actions: [
+          if (_isSelectMode)
+            TextButton(
+              onPressed: _selectAllVisible,
+              child: const Text('Select All', style: TextStyle(color: Colors.amberAccent, fontWeight: FontWeight.bold)),
+            )
+          else if (_filteredDeliveries.any((d) => d['status'] != 'DELIVERED'))
+            TextButton.icon(
+              icon: const Icon(Icons.checklist, color: Colors.amberAccent, size: 20),
+              label: const Text('Select', style: TextStyle(color: Colors.amberAccent, fontWeight: FontWeight.bold)),
+              onPressed: _toggleSelectMode,
+            ),
           IconButton(icon: const Icon(Icons.refresh, color: Colors.white), onPressed: _loadDeliveries),
         ],
       ),
+      bottomNavigationBar: (_isSelectMode && _selectedOrderIds.isNotEmpty)
+          ? SafeArea(
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  boxShadow: [BoxShadow(color: Colors.black12, blurRadius: 8, offset: Offset(0, -2))],
+                ),
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF059669),
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  icon: _isBulkDelivering
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                        )
+                      : const Icon(Icons.done_all, color: Colors.white),
+                  label: Text(
+                    _isBulkDelivering
+                        ? 'Delivering...'
+                        : 'Deliver Selected (${_selectedOrderIds.length})',
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15),
+                  ),
+                  onPressed: _isBulkDelivering ? null : _handleBulkDeliver,
+                ),
+              ),
+            )
+          : null,
       body: Column(
         children: [
           // Search Bar
@@ -395,13 +606,10 @@ class DeliveriesScreenState extends State<DeliveriesScreen> {
                           separatorBuilder: (_, __) => const SizedBox(height: 12),
                           itemBuilder: (context, index) {
                             final d = Map<String, dynamic>.from(_filteredDeliveries[index]);
-                            int orderId = int.tryParse((d['id'] ?? '').toString()) ?? 0;
-                            if (orderId <= 0) {
-                              final bDigits = RegExp(r'\d+').allMatches((d['order_number'] ?? '').toString()).lastOrNull?.group(0);
-                              if (bDigits != null) orderId = int.tryParse(bDigits) ?? 0;
-                            }
+                            final orderId = _resolveOrderId(d);
                             final remaining = double.tryParse((d['remaining_amount'] ?? 0).toString()) ?? 0.0;
                             final isDelivered = d['status'] == 'DELIVERED';
+                            final isSelected = _selectedOrderIds.contains(orderId);
                             final billNo = d['order_number'] ?? '';
                             final custName = d['customer_name'] ?? 'Unknown';
                             final itemsStr = _formatItems(d);
@@ -409,13 +617,29 @@ class DeliveriesScreenState extends State<DeliveriesScreen> {
 
                             return Card(
                               elevation: 0,
+                              color: isSelected ? const Color(0xFFECFDF5) : Colors.white,
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(16),
-                                side: BorderSide(color: Colors.grey.shade200),
+                                side: BorderSide(
+                                  color: isSelected ? const Color(0xFF059669) : Colors.grey.shade200,
+                                  width: isSelected ? 1.8 : 1.0,
+                                ),
                               ),
                               child: InkWell(
                                 borderRadius: BorderRadius.circular(16),
+                                onLongPress: !isDelivered
+                                    ? () {
+                                        if (!_isSelectMode) {
+                                          setState(() => _isSelectMode = true);
+                                        }
+                                        _toggleOrderSelection(orderId);
+                                      }
+                                    : null,
                                 onTap: () async {
+                                  if (_isSelectMode && !isDelivered) {
+                                    _toggleOrderSelection(orderId);
+                                    return;
+                                  }
                                   // Open complete order details (Point 8)
                                   await Navigator.push(
                                     context,
@@ -436,9 +660,25 @@ class DeliveriesScreenState extends State<DeliveriesScreen> {
                                       Row(
                                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                         children: [
-                                          Text(
-                                            billNo,
-                                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Color(0xFF0F172A)),
+                                          Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              if (_isSelectMode && !isDelivered)
+                                                Padding(
+                                                  padding: const EdgeInsets.only(right: 6),
+                                                  child: Checkbox(
+                                                    value: isSelected,
+                                                    activeColor: const Color(0xFF059669),
+                                                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                                    visualDensity: VisualDensity.compact,
+                                                    onChanged: (_) => _toggleOrderSelection(orderId),
+                                                  ),
+                                                ),
+                                              Text(
+                                                billNo,
+                                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Color(0xFF0F172A)),
+                                              ),
+                                            ],
                                           ),
                                           Container(
                                             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),

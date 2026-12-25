@@ -247,6 +247,21 @@ class ApiService {
       final s = (o['status'] ?? '').toString();
       return s == 'STITCHING_COMPLETE' || s == 'PARTIALLY_COMPLETE';
     }).toList();
+    readyList.sort((a, b) {
+      final tA = DateTime.tryParse(((a['completed_at'] ?? a['partial_at'] ?? a['updated_at']) ?? '').toString());
+      final tB = DateTime.tryParse(((b['completed_at'] ?? b['partial_at'] ?? b['updated_at']) ?? '').toString());
+      if (tA != null && tB != null) {
+        final cmp = tB.compareTo(tA);
+        if (cmp != 0) return cmp;
+      } else if (tB != null) {
+        return 1;
+      } else if (tA != null) {
+        return -1;
+      }
+      final idA = int.tryParse((a['id'] ?? '').toString()) ?? 0;
+      final idB = int.tryParse((b['id'] ?? '').toString()) ?? 0;
+      return idB.compareTo(idA);
+    });
 
     final map = {
       'deliveries': readyList,

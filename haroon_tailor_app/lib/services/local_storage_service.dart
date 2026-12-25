@@ -752,11 +752,19 @@ class LocalStorageService {
     }
 
     if (targetOrder != null) {
+      final nowIso = DateTime.now().toIso8601String();
       targetOrder['status'] = status;
       if (readyItemIds != null) {
         targetOrder['ready_item_ids'] = readyItemIds;
       }
-      targetOrder['updated_at'] = DateTime.now().toIso8601String();
+      targetOrder['updated_at'] = nowIso;
+      if (status == 'STITCHING_COMPLETE') {
+        targetOrder['completed_at'] = nowIso;
+      } else if (status == 'PARTIALLY_COMPLETE') {
+        targetOrder['partial_at'] = nowIso;
+      } else if (status == 'DELIVERED') {
+        targetOrder['delivered_at'] = nowIso;
+      }
 
       // If raw_items exist, update is_ready for checkboxes
       if (targetOrder['raw_items'] is List) {
@@ -1545,6 +1553,23 @@ class LocalStorageService {
       'completed_today': 0,
       'recent_orders': recentOrders,
     };
+
+    // Sort deliveries by most recently completed / updated first
+    deliveriesList.sort((a, b) {
+      final tA = DateTime.tryParse(((a['completed_at'] ?? a['partial_at'] ?? a['updated_at']) ?? '').toString());
+      final tB = DateTime.tryParse(((b['completed_at'] ?? b['partial_at'] ?? b['updated_at']) ?? '').toString());
+      if (tA != null && tB != null) {
+        final cmp = tB.compareTo(tA);
+        if (cmp != 0) return cmp;
+      } else if (tB != null) {
+        return 1;
+      } else if (tA != null) {
+        return -1;
+      }
+      final idA = int.tryParse((a['id'] ?? '').toString()) ?? 0;
+      final idB = int.tryParse((b['id'] ?? '').toString()) ?? 0;
+      return idB.compareTo(idA);
+    });
 
     await saveDashboardStats(stats);
     await saveDeliveries({'deliveries': deliveriesList});

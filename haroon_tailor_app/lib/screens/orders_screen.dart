@@ -270,8 +270,23 @@ class OrdersScreenState extends State<OrdersScreen> {
     _filteredOrders = _deduplicateOrders(_filteredOrders);
 
     // Sort logic:
-    // Incomplete orders: nearest delivery date first (earliest / overdue delivery date at top)
-    // All Orders, Partially Complete, Delivered: sorted strictly by Bill Number descending (grater number display first)
+    // - Incomplete orders: nearest delivery date first (earliest / overdue delivery date at top)
+    // - Cutting Complete: most recently cut order at top (cut_at desc)
+    // - Partially Complete: most recently updated/partial order at top
+    // - Delivered: most recently delivered order at top
+    // - All Orders: sorted strictly by Bill Number descending
+    DateTime? parseOrderTime(dynamic o, List<String> keys) {
+      if (o is! Map) return null;
+      for (final k in keys) {
+        final v = o[k];
+        if (v != null && v.toString().trim().isNotEmpty) {
+          final parsed = DateTime.tryParse(v.toString().trim());
+          if (parsed != null) return parsed;
+        }
+      }
+      return null;
+    }
+
     _filteredOrders.sort((a, b) {
       if (_selectedStatus == 'INCOMPLETE' || _selectedStatus == 'PENDING') {
         final dStrA = a['delivery_date']?.toString();
@@ -293,6 +308,48 @@ class OrdersScreenState extends State<OrdersScreen> {
         final comp = dateA.compareTo(dateB);
         if (comp != 0) return comp;
         return _extractBillNumber(b).compareTo(_extractBillNumber(a));
+      } else if (_selectedStatus == 'CUTTING_COMPLETE') {
+        final tA = parseOrderTime(a, ['cut_at', 'updated_at']);
+        final tB = parseOrderTime(b, ['cut_at', 'updated_at']);
+        if (tA != null && tB != null) {
+          final comp = tB.compareTo(tA);
+          if (comp != 0) return comp;
+        } else if (tB != null) {
+          return 1;
+        } else if (tA != null) {
+          return -1;
+        }
+        final comp = _extractBillNumber(b).compareTo(_extractBillNumber(a));
+        if (comp != 0) return comp;
+        return _safeId(b['id']).compareTo(_safeId(a['id']));
+      } else if (_selectedStatus == 'PARTIALLY_COMPLETE') {
+        final tA = parseOrderTime(a, ['partial_at', 'updated_at']);
+        final tB = parseOrderTime(b, ['partial_at', 'updated_at']);
+        if (tA != null && tB != null) {
+          final comp = tB.compareTo(tA);
+          if (comp != 0) return comp;
+        } else if (tB != null) {
+          return 1;
+        } else if (tA != null) {
+          return -1;
+        }
+        final comp = _extractBillNumber(b).compareTo(_extractBillNumber(a));
+        if (comp != 0) return comp;
+        return _safeId(b['id']).compareTo(_safeId(a['id']));
+      } else if (_selectedStatus == 'DELIVERED') {
+        final tA = parseOrderTime(a, ['delivered_at', 'updated_at']);
+        final tB = parseOrderTime(b, ['delivered_at', 'updated_at']);
+        if (tA != null && tB != null) {
+          final comp = tB.compareTo(tA);
+          if (comp != 0) return comp;
+        } else if (tB != null) {
+          return 1;
+        } else if (tA != null) {
+          return -1;
+        }
+        final comp = _extractBillNumber(b).compareTo(_extractBillNumber(a));
+        if (comp != 0) return comp;
+        return _safeId(b['id']).compareTo(_safeId(a['id']));
       } else {
         final comp = _extractBillNumber(b).compareTo(_extractBillNumber(a));
         if (comp != 0) return comp;
@@ -356,8 +413,11 @@ class OrdersScreenState extends State<OrdersScreen> {
         );
 
         if (mounted) {
+          final nowIso = DateTime.now().toIso8601String();
           setState(() {
             o['status'] = 'STITCHING_COMPLETE';
+            o['completed_at'] = nowIso;
+            o['updated_at'] = nowIso;
             _applyFilter();
           });
           ScaffoldMessenger.of(context).showSnackBar(
@@ -565,10 +625,17 @@ class OrdersScreenState extends State<OrdersScreen> {
                         readyItemIds: readyIds,
                       );
                       if (mounted) {
+                        final nowIso = DateTime.now().toIso8601String();
                         setState(() {
                           final idx = _allOrders.indexWhere((ord) => _safeId(ord['id']) == orderId);
                           if (idx >= 0) {
                             _allOrders[idx]['status'] = newStatus;
+                            _allOrders[idx]['updated_at'] = nowIso;
+                            if (newStatus == 'STITCHING_COMPLETE') {
+                              _allOrders[idx]['completed_at'] = nowIso;
+                            } else if (newStatus == 'PARTIALLY_COMPLETE') {
+                              _allOrders[idx]['partial_at'] = nowIso;
+                            }
                             _applyFilter();
                           }
                         });
@@ -608,10 +675,19 @@ class OrdersScreenState extends State<OrdersScreen> {
     try {
       await ApiService.updateOrderStatus(orderId: orderId, status: newStatus);
       if (mounted) {
+        final nowIso = DateTime.now().toIso8601String();
         setState(() {
           final idx = _allOrders.indexWhere((ord) => _safeId(ord['id']) == orderId);
           if (idx >= 0) {
             _allOrders[idx]['status'] = newStatus;
+            _allOrders[idx]['updated_at'] = nowIso;
+            if (newStatus == 'STITCHING_COMPLETE') {
+              _allOrders[idx]['completed_at'] = nowIso;
+            } else if (newStatus == 'PARTIALLY_COMPLETE') {
+              _allOrders[idx]['partial_at'] = nowIso;
+            } else if (newStatus == 'DELIVERED') {
+              _allOrders[idx]['delivered_at'] = nowIso;
+            }
             _applyFilter();
           }
         });
@@ -725,10 +801,12 @@ class OrdersScreenState extends State<OrdersScreen> {
         setState(() {
           final idx = _allOrders.indexWhere((item) => _resolveOrderId(item) == orderId);
           if (idx >= 0 && _allOrders[idx] is Map) {
+            final nowIso = DateTime.now().toIso8601String();
             final updated = Map<String, dynamic>.from(_allOrders[idx] as Map);
             updated['is_cut'] = nextCut;
-            updated['cut_at'] = nextCut ? DateTime.now().toIso8601String() : null;
+            updated['cut_at'] = nextCut ? nowIso : null;
             updated['cut_by'] = nextCut ? (selectedWorker ?? '') : null;
+            updated['updated_at'] = nowIso;
             _allOrders[idx] = updated;
           }
           _applyFilter();
