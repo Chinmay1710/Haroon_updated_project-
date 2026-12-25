@@ -22,6 +22,7 @@ class _KarigarStatementScreenState extends State<KarigarStatementScreen> {
   KarigarMonthlyStatement? _statement;
   bool _isLoading = true;
   Map<String, dynamic> _shopSettings = {};
+  final ScrollController _listScrollCtrl = ScrollController();
 
   int get _workerId => (widget.worker['id'] as num?)?.toInt() ?? 0;
 
@@ -31,6 +32,12 @@ class _KarigarStatementScreenState extends State<KarigarStatementScreen> {
     final now = DateTime.now();
     _selectedMonth = DateTime(now.year, now.month, 1);
     _loadData();
+  }
+
+  @override
+  void dispose() {
+    _listScrollCtrl.dispose();
+    super.dispose();
   }
 
   Future<void> _loadData() async {
@@ -694,8 +701,15 @@ class _KarigarStatementScreenState extends State<KarigarStatementScreen> {
                             ],
                           ),
                         )
-                      : ListView.builder(
-                          padding: const EdgeInsets.fromLTRB(12, 0, 12, 88),
+                      : Scrollbar(
+                          controller: _listScrollCtrl,
+                          thumbVisibility: true,
+                          interactive: true,
+                          thickness: 6,
+                          radius: const Radius.circular(8),
+                          child: ListView.builder(
+                            controller: _listScrollCtrl,
+                            padding: const EdgeInsets.fromLTRB(12, 0, 12, 88),
                           itemCount: stmt.entries.length,
                           itemBuilder: (ctx, idx) {
                             final e = stmt.entries[idx];
@@ -829,6 +843,7 @@ class _KarigarStatementScreenState extends State<KarigarStatementScreen> {
                               ),
                             );
                           },
+                        ),
                         ),
                 ),
               ],

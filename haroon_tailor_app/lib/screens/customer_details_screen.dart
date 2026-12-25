@@ -21,11 +21,18 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
   bool _isLoading = true;
   Map<String, dynamic>? _customerData;
   String? _errorMessage;
+  final ScrollController _scrollCtrl = ScrollController();
 
   @override
   void initState() {
     super.initState();
     _loadCustomerDetails();
+  }
+
+  @override
+  void dispose() {
+    _scrollCtrl.dispose();
+    super.dispose();
   }
 
   Future<void> _loadCustomerDetails({bool showLoading = true}) async {
@@ -362,8 +369,16 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
           ),
         ],
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
+      body: Scrollbar(
+        controller: _scrollCtrl,
+        thumbVisibility: true,
+        interactive: true,
+        thickness: 6,
+        radius: const Radius.circular(8),
+        notificationPredicate: (n) => n.depth == 0,
+        child: SingleChildScrollView(
+          controller: _scrollCtrl,
+          padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -696,6 +711,7 @@ class _CustomerDetailsScreenState extends State<CustomerDetailsScreen> {
             const SizedBox(height: 40),
           ],
         ),
+      ),
       ),
     );
   }

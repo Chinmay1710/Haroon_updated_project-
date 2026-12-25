@@ -19,6 +19,7 @@ class DashboardScreenState extends State<DashboardScreen> {
   bool _isLoading = true;
   Map<String, dynamic> _stats = {};
   List<dynamic> _recentOrders = [];
+  final ScrollController _scrollCtrl = ScrollController();
 
   void reloadDashboard() {
     _loadDashboard();
@@ -28,6 +29,12 @@ class DashboardScreenState extends State<DashboardScreen> {
   void initState() {
     super.initState();
     _loadDashboard();
+  }
+
+  @override
+  void dispose() {
+    _scrollCtrl.dispose();
+    super.dispose();
   }
 
   Future<void> _loadDashboard({bool showLoading = true}) async {
@@ -127,9 +134,17 @@ class DashboardScreenState extends State<DashboardScreen> {
           ? const Center(child: CircularProgressIndicator(color: Color(0xFF0F172A)))
           : RefreshIndicator(
               onRefresh: _loadDashboard,
-              child: SingleChildScrollView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.all(16.0),
+              child: Scrollbar(
+                controller: _scrollCtrl,
+                thumbVisibility: true,
+                interactive: true,
+                thickness: 6,
+                radius: const Radius.circular(8),
+                notificationPredicate: (n) => n.depth == 0,
+                child: SingleChildScrollView(
+                  controller: _scrollCtrl,
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(16.0, 16.0, 16.0, 80.0),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -271,6 +286,7 @@ class DashboardScreenState extends State<DashboardScreen> {
                       ),
                   ],
                 ),
+              ),
               ),
             ),
     );

@@ -23,6 +23,7 @@ class LocalStorageService {
   // In-memory performance cache layer (eliminates redundant disk reads & JSON decodes)
   static List<dynamic>? _memoryOrdersCache;
   static List<dynamic>? _memoryCustomersCache;
+  static Map<String, dynamic>? _memoryDeliveriesCache;
   static final Map<int, Map<String, dynamic>> _memoryOrderDetailsCache = {};
   static final Map<int, List<Map<String, dynamic>>> _memoryMeasurementsCache = {};
 
@@ -1581,6 +1582,7 @@ class LocalStorageService {
   // DELIVERIES CACHE (Direct Disk Storage)
   // -------------------------------------------------------------
   static Future<void> saveDeliveries(Map<String, dynamic> deliveries) async {
+    _memoryDeliveriesCache = Map<String, dynamic>.from(deliveries);
     try {
       final jsonStr = jsonEncode(deliveries);
       await saveJsonToFile('haroon_deliveries_data.json', jsonStr);
@@ -1592,11 +1594,15 @@ class LocalStorageService {
   }
 
   static Future<Map<String, dynamic>?> getCachedDeliveries() async {
+    if (_memoryDeliveriesCache != null) return _memoryDeliveriesCache;
     try {
       final fromDisk = await readJsonFromFile('haroon_deliveries_data.json');
       if (fromDisk != null && fromDisk.isNotEmpty) {
         final decoded = jsonDecode(fromDisk);
-        if (decoded is Map<String, dynamic>) return decoded;
+        if (decoded is Map<String, dynamic>) {
+          _memoryDeliveriesCache = decoded;
+          return _memoryDeliveriesCache;
+        }
       }
       final prefs = await SharedPreferences.getInstance();
       if (prefs.containsKey(_keyDeliveries)) {
@@ -1604,9 +1610,10 @@ class LocalStorageService {
         if (raw != null && raw.isNotEmpty) {
           final decoded = jsonDecode(raw);
           if (decoded is Map<String, dynamic>) {
+            _memoryDeliveriesCache = decoded;
             await saveJsonToFile('haroon_deliveries_data.json', raw);
             await prefs.remove(_keyDeliveries);
-            return decoded;
+            return _memoryDeliveriesCache;
           }
         }
       }
@@ -2999,6 +3006,7 @@ class LocalStorageService {
       // 0. Invalidate in-memory caches
       _memoryOrdersCache = null;
       _memoryCustomersCache = null;
+      _memoryDeliveriesCache = null;
       _memoryOrderDetailsCache.clear();
       _memoryMeasurementsCache.clear();
       _safetySnapshot = null;

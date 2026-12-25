@@ -1,5 +1,7 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:haroon_tailor_app/screens/orders_screen.dart';
 import 'package:haroon_tailor_app/services/local_storage_service.dart';
 import 'package:haroon_tailor_app/services/karigar_service.dart';
 import 'package:haroon_tailor_app/services/api_service.dart';
@@ -356,6 +358,11 @@ void main() {
     await LocalStorageService.updateOrderStatusOffline(orderId: id1, status: 'STITCHING_COMPLETE');
 
     await LocalStorageService.setOfflineMode(true);
+    // Cached deliveries in memory must ALREADY reflect id1 at index 0 immediately after updateOrderStatusOffline!
+    final instantCached = await LocalStorageService.getCachedDeliveries();
+    expect(instantCached, isNotNull);
+    expect((instantCached!['deliveries'] as List).first['id'], equals(id1));
+
     final deliveriesData = await ApiService.getDeliveriesDashboard();
     final list = deliveriesData['deliveries'] as List;
     expect(list.first['id'], equals(id1));
@@ -372,6 +379,77 @@ void main() {
         expect(o['delivered_at'], isNotNull);
       }
     }
+    final afterBulkCached = await LocalStorageService.getCachedDeliveries();
+    final remainingIds = (afterBulkCached?['deliveries'] as List? ?? []).map((e) => e['id']).toList();
+    expect(remainingIds, isNot(contains(id1)));
+    expect(remainingIds, isNot(contains(id2)));
+  });
+
+  testWidgets('OrdersScreen renders Scrollbar and supports direct multi-select bulk deliver', (tester) async {
+    late int id1;
+    late int id2;
+    await tester.runAsync(() async {
+      await LocalStorageService.setOfflineMode(true);
+      final o1 = await LocalStorageService.saveOrderOffline({
+        'order_number': 'Bill-000101',
+        'customer_name': 'Aman Khan',
+        'total_amount': 500.0,
+        'remaining_amount': 200.0,
+        'items': [],
+      });
+      final o2 = await LocalStorageService.saveOrderOffline({
+        'order_number': 'Bill-000102',
+        'customer_name': 'Bilal Shaikh',
+        'total_amount': 800.0,
+        'remaining_amount': 0.0,
+        'items': [],
+      });
+      id1 = o1['id'] as int;
+      id2 = o2['id'] as int;
+    });
+
+    int statusCallbackCount = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: OrdersScreen(
+          onOrderStatusChanged: () => statusCallbackCount++,
+        ),
+      ),
+    );
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.byType(Scrollbar), findsOneWidget);
+    expect(find.text('Select'), findsOneWidget);
+    expect(find.text('Bill-000101'), findsOneWidget);
+    expect(find.text('Bill-000102'), findsOneWidget);
+
+    await tester.tap(find.text('Select'));
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('Select All'), findsOneWidget);
+    await tester.tap(find.text('Bill-000101'));
+    await tester.tap(find.text('Bill-000102'));
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('Deliver Selected (2)'), findsOneWidget);
+    await tester.tap(find.text('Deliver Selected (2)'));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('2 Orders Deliver?'), findsOneWidget);
+    await tester.tap(find.text('Yes, Deliver All'));
+    for (int i = 0; i < 40 && statusCallbackCount == 0; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+    }
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(statusCallbackCount, greaterThanOrEqualTo(1));
+    final cachedOrders = await tester.runAsync(() => LocalStorageService.getCachedOrders());
+    final mapById = {for (final o in cachedOrders!) o['id']: o};
+    expect(mapById[id1]?['status'], equals('DELIVERED'));
+    expect(mapById[id2]?['status'], equals('DELIVERED'));
   });
 }
 

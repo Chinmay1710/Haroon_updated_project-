@@ -19,6 +19,7 @@ class _PendingPaymentsScreenState extends State<PendingPaymentsScreen> {
   List<dynamic> _filteredPending = [];
   String _selectedTab = 'ALL'; // 'ALL', 'DELIVERED', 'UNDELIVERED'
   final TextEditingController _searchCtrl = TextEditingController();
+  final ScrollController _listScrollCtrl = ScrollController();
 
   @override
   void initState() {
@@ -29,6 +30,7 @@ class _PendingPaymentsScreenState extends State<PendingPaymentsScreen> {
   @override
   void dispose() {
     _searchCtrl.dispose();
+    _listScrollCtrl.dispose();
     super.dispose();
   }
 
@@ -798,9 +800,16 @@ class _PendingPaymentsScreenState extends State<PendingPaymentsScreen> {
                       )
                     : RefreshIndicator(
                         onRefresh: _loadPendingOrders,
-                        child: ListView(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                          children: [
+                        child: Scrollbar(
+                          controller: _listScrollCtrl,
+                          thumbVisibility: true,
+                          interactive: true,
+                          thickness: 6,
+                          radius: const Radius.circular(8),
+                          child: ListView(
+                            controller: _listScrollCtrl,
+                            padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
+                            children: [
                             // SECTION 1: DELIVERY HO GAYI (DELIVERED)
                             if (_selectedTab == 'ALL' || _selectedTab == 'DELIVERED') ...[
                               if (deliveredList.isNotEmpty) ...[
@@ -855,6 +864,7 @@ class _PendingPaymentsScreenState extends State<PendingPaymentsScreen> {
                               ],
                             ],
                           ],
+                        ),
                         ),
                       ),
           ),

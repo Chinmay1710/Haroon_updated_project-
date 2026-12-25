@@ -19,6 +19,7 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProviderStateMixin {
   late TabController _tabController;
+  final List<ScrollController> _tabScrollCtrls = List.generate(6, (_) => ScrollController());
   bool _isLoading = true;
 
   // 1. Clothing Types
@@ -93,6 +94,9 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
   @override
   void dispose() {
     _tabController.dispose();
+    for (final c in _tabScrollCtrls) {
+      c.dispose();
+    }
     _newTypeCtrl.dispose();
     _newNoteCtrl.dispose();
     _templateEditorCtrl.dispose();
@@ -1593,8 +1597,16 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
   Widget _buildNotesSuggestionsTab() {
     final currentList = _clothingNotesMap[_selectedClothingTypeForNotes] ?? [];
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
+    return Scrollbar(
+      controller: _tabScrollCtrls[5],
+      thumbVisibility: true,
+      interactive: true,
+      thickness: 6,
+      radius: const Radius.circular(8),
+      notificationPredicate: (n) => n.depth == 0,
+      child: SingleChildScrollView(
+        controller: _tabScrollCtrls[5],
+        padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1764,6 +1776,7 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
           ),
         ],
       ),
+    ),
     );
   }
 
@@ -1771,8 +1784,16 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
   // TAB 1: CLOTHING TYPES
   // ──────────────────────────────────────────────────────────────────────────
   Widget _buildClothingTypesTab() {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
+    return Scrollbar(
+      controller: _tabScrollCtrls[0],
+      thumbVisibility: true,
+      interactive: true,
+      thickness: 6,
+      radius: const Radius.circular(8),
+      notificationPredicate: (n) => n.depth == 0,
+      child: SingleChildScrollView(
+        controller: _tabScrollCtrls[0],
+        padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1895,6 +1916,7 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
           ),
         ],
       ),
+    ),
     );
   }
 
@@ -1929,8 +1951,16 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
   Widget _buildMessagesTab() {
     final preview = _formatPreviewText(_templateEditorCtrl.text);
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
+    return Scrollbar(
+      controller: _tabScrollCtrls[1],
+      thumbVisibility: true,
+      interactive: true,
+      thickness: 6,
+      radius: const Radius.circular(8),
+      notificationPredicate: (n) => n.depth == 0,
+      child: SingleChildScrollView(
+        controller: _tabScrollCtrls[1],
+        padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -2078,6 +2108,7 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
           ),
         ],
       ),
+    ),
     );
   }
 
@@ -2111,12 +2142,20 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
       backupAvailability = 'No backup created yet';
     }
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Sync Status Card
+    return Scrollbar(
+      controller: _tabScrollCtrls[2],
+      thumbVisibility: true,
+      interactive: true,
+      thickness: 6,
+      radius: const Radius.circular(8),
+      notificationPredicate: (n) => n.depth == 0,
+      child: SingleChildScrollView(
+        controller: _tabScrollCtrls[2],
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Sync Status Card
           Card(
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             elevation: 0,
@@ -2520,6 +2559,7 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
           ),
         ],
       ),
+    ),
     );
   }
 
@@ -2545,8 +2585,16 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
   // TAB 4: LANGUAGE
   // ──────────────────────────────────────────────────────────────────────────
   Widget _buildLanguageTab() {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
+    return Scrollbar(
+      controller: _tabScrollCtrls[3],
+      thumbVisibility: true,
+      interactive: true,
+      thickness: 6,
+      radius: const Radius.circular(8),
+      notificationPredicate: (n) => n.depth == 0,
+      child: SingleChildScrollView(
+        controller: _tabScrollCtrls[3],
+        padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -2615,6 +2663,7 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
           ),
         ],
       ),
+    ),
     );
   }
 
@@ -2622,8 +2671,16 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
   // TAB 5: THEME
   // ──────────────────────────────────────────────────────────────────────────
   Widget _buildThemeTab() {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
+    return Scrollbar(
+      controller: _tabScrollCtrls[4],
+      thumbVisibility: true,
+      interactive: true,
+      thickness: 6,
+      radius: const Radius.circular(8),
+      notificationPredicate: (n) => n.depth == 0,
+      child: SingleChildScrollView(
+        controller: _tabScrollCtrls[4],
+        padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -2902,6 +2959,7 @@ class _SettingsScreenState extends State<SettingsScreen> with SingleTickerProvid
           ),
         ],
       ),
+    ),
     );
   }
 

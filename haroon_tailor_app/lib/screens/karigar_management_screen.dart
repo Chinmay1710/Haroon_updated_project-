@@ -17,6 +17,8 @@ class _KarigarManagementScreenState extends State<KarigarManagementScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
   final TextEditingController _searchCtrl = TextEditingController();
+  final ScrollController _workersScrollCtrl = ScrollController();
+  final ScrollController _ratesScrollCtrl = ScrollController();
 
   bool _isLoading = true;
   String _roleFilter = 'ALL'; // ALL, Stitching, Cutting, Daily
@@ -41,6 +43,8 @@ class _KarigarManagementScreenState extends State<KarigarManagementScreen>
   void dispose() {
     _tabController.dispose();
     _searchCtrl.dispose();
+    _workersScrollCtrl.dispose();
+    _ratesScrollCtrl.dispose();
     super.dispose();
   }
 
@@ -464,8 +468,15 @@ class _KarigarManagementScreenState extends State<KarigarManagementScreen>
                     ],
                   ),
                 )
-              : ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 88),
+              : Scrollbar(
+                  controller: _workersScrollCtrl,
+                  thumbVisibility: true,
+                  interactive: true,
+                  thickness: 6,
+                  radius: const Radius.circular(8),
+                  child: ListView.builder(
+                    controller: _workersScrollCtrl,
+                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 88),
                   itemCount: list.length,
                   itemBuilder: (ctx, idx) {
                     final w = list[idx];
@@ -716,6 +727,7 @@ class _KarigarManagementScreenState extends State<KarigarManagementScreen>
                     );
                   },
                 ),
+                ),
         ),
       ],
     );
@@ -799,8 +811,15 @@ class _KarigarManagementScreenState extends State<KarigarManagementScreen>
         ),
         const SizedBox(height: 10),
         Expanded(
-          child: ListView.builder(
-            padding: const EdgeInsets.fromLTRB(14, 0, 14, 88),
+          child: Scrollbar(
+            controller: _ratesScrollCtrl,
+            thumbVisibility: true,
+            interactive: true,
+            thickness: 6,
+            radius: const Radius.circular(8),
+            child: ListView.builder(
+              controller: _ratesScrollCtrl,
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 88),
             itemCount: _garmentTypes.length,
             itemBuilder: (ctx, idx) {
               final garment = _garmentTypes[idx];
@@ -834,6 +853,7 @@ class _KarigarManagementScreenState extends State<KarigarManagementScreen>
                 ),
               );
             },
+          ),
           ),
         ),
       ],

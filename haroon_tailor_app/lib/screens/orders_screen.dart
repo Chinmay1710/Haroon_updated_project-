@@ -31,7 +31,12 @@ class DeliveryAlertInfo {
 
 class OrdersScreen extends StatefulWidget {
   final String initialStatus;
-  const OrdersScreen({super.key, this.initialStatus = 'ALL'});
+  final VoidCallback? onOrderStatusChanged;
+  const OrdersScreen({
+    super.key,
+    this.initialStatus = 'ALL',
+    this.onOrderStatusChanged,
+  });
 
   @override
   State<OrdersScreen> createState() => OrdersScreenState();
@@ -43,6 +48,10 @@ class OrdersScreenState extends State<OrdersScreen> {
   List<dynamic> _filteredOrders = [];
   late String _selectedStatus;
   final TextEditingController _searchCtrl = TextEditingController();
+  final ScrollController _listScrollCtrl = ScrollController();
+  bool _isSelectMode = false;
+  bool _isBulkDelivering = false;
+  final Set<int> _selectedOrderIds = {};
 
   int _safeId(dynamic val) {
     if (val is int) return val;
@@ -90,6 +99,149 @@ class OrdersScreenState extends State<OrdersScreen> {
     super.initState();
     _selectedStatus = widget.initialStatus;
     _loadOrders();
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    _listScrollCtrl.dispose();
+    super.dispose();
+  }
+
+  bool _isOrderSelectable(dynamic o) {
+    if (o is! Map) return false;
+    final status = (o['status'] ?? '').toString();
+    return status != 'DELIVERED' && status != 'CANCELLED' && _resolveOrderId(o) > 0;
+  }
+
+  void _toggleSelectMode() {
+    setState(() {
+      _isSelectMode = !_isSelectMode;
+      if (!_isSelectMode) _selectedOrderIds.clear();
+    });
+  }
+
+  void _toggleOrderSelection(int orderId) {
+    if (orderId <= 0) return;
+    setState(() {
+      if (_selectedOrderIds.contains(orderId)) {
+        _selectedOrderIds.remove(orderId);
+      } else {
+        _selectedOrderIds.add(orderId);
+      }
+    });
+  }
+
+  void _selectAllVisible() {
+    final selectableIds = _filteredOrders
+        .where(_isOrderSelectable)
+        .map((o) => _resolveOrderId(o))
+        .where((id) => id > 0)
+        .toSet();
+    setState(() {
+      if (_selectedOrderIds.length == selectableIds.length && selectableIds.isNotEmpty) {
+        _selectedOrderIds.clear();
+      } else {
+        _selectedOrderIds
+          ..clear()
+          ..addAll(selectableIds);
+      }
+    });
+  }
+
+  Future<void> _handleBulkDeliver() async {
+    if (_selectedOrderIds.isEmpty || _isBulkDelivering) return;
+
+    final selectedOrders = _deduplicateOrders(_allOrders).where((o) {
+      final id = _resolveOrderId(o);
+      return _selectedOrderIds.contains(id) && _isOrderSelectable(o);
+    }).toList();
+    if (selectedOrders.isEmpty) return;
+
+    final totalDue = selectedOrders.fold<double>(
+      0.0,
+      (sum, o) => sum + (double.tryParse((o['remaining_amount'] ?? 0).toString()) ?? 0.0),
+    );
+    final balCurrency = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 0);
+
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: [
+            const Icon(Icons.done_all, color: Color(0xFF059669)),
+            const SizedBox(width: 8),
+            Text('${selectedOrders.length} Orders Deliver?'),
+          ],
+        ),
+        content: Text(
+          totalDue > 0
+              ? 'Kya aap selected ${selectedOrders.length} orders ko DELIVERED mark karna chahte hain?\n\nBaqaya ${balCurrency.format(totalDue)} Pending Payments me surakshit rahega.'
+              : 'Kya aap selected ${selectedOrders.length} orders ko DELIVERED mark karna chahte hain?',
+          style: const TextStyle(fontSize: 14),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF059669)),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Yes, Deliver All', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm != true) return;
+
+    setState(() => _isBulkDelivering = true);
+    int deliveredCount = 0;
+    try {
+      final deliveredIds = <int>{};
+      for (final o in selectedOrders) {
+        final oid = _resolveOrderId(o);
+        if (oid > 0) {
+          await ApiService.updateOrderStatus(
+            orderId: oid,
+            status: 'DELIVERED',
+            sendWhatsapp: false,
+          );
+          deliveredIds.add(oid);
+          deliveredCount++;
+        }
+      }
+      if (mounted) {
+        final nowIso = DateTime.now().toIso8601String();
+        setState(() {
+          for (final ord in _allOrders) {
+            if (ord is Map && deliveredIds.contains(_resolveOrderId(ord))) {
+              ord['status'] = 'DELIVERED';
+              ord['delivered_at'] = nowIso;
+              ord['updated_at'] = nowIso;
+            }
+          }
+          _isSelectMode = false;
+          _selectedOrderIds.clear();
+          _isBulkDelivering = false;
+          _applyFilter();
+        });
+        widget.onOrderStatusChanged?.call();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('$deliveredCount orders DELIVERED mark ho gaye!'),
+            backgroundColor: const Color(0xFF059669),
+          ),
+        );
+        _loadOrders(showLoading: false);
+      }
+    } catch (err) {
+      if (mounted) {
+        setState(() => _isBulkDelivering = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Bulk deliver error: $err'), backgroundColor: Colors.red),
+        );
+      }
+    }
   }
 
   List<dynamic> _deduplicateOrders(List<dynamic> rawOrders) {
@@ -418,8 +570,16 @@ class OrdersScreenState extends State<OrdersScreen> {
             o['status'] = 'STITCHING_COMPLETE';
             o['completed_at'] = nowIso;
             o['updated_at'] = nowIso;
+            for (final ord in _allOrders) {
+              if (ord is Map && _resolveOrderId(ord) == orderId) {
+                ord['status'] = 'STITCHING_COMPLETE';
+                ord['completed_at'] = nowIso;
+                ord['updated_at'] = nowIso;
+              }
+            }
             _applyFilter();
           });
+          widget.onOrderStatusChanged?.call();
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('Order marked as Stitching Complete'), backgroundColor: Colors.green),
           );
@@ -460,7 +620,7 @@ class OrdersScreenState extends State<OrdersScreen> {
           await PhoneUtils.openWhatsApp(phone, msg);
         }
 
-        _loadOrders();
+        _loadOrders(showLoading: false);
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -639,6 +799,7 @@ class OrdersScreenState extends State<OrdersScreen> {
                             _applyFilter();
                           }
                         });
+                        widget.onOrderStatusChanged?.call();
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
                             content: Text(
@@ -691,6 +852,7 @@ class OrdersScreenState extends State<OrdersScreen> {
             _applyFilter();
           }
         });
+        widget.onOrderStatusChanged?.call();
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Status updated to $newStatus'), backgroundColor: Colors.green),
         );
@@ -859,11 +1021,12 @@ class OrdersScreenState extends State<OrdersScreen> {
       try {
         await ApiService.deleteOrder(orderId);
         if (mounted) {
+          widget.onOrderStatusChanged?.call();
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text('Order $billNo delete ho gaya.'), backgroundColor: Colors.red),
           );
         }
-        _loadOrders();
+        _loadOrders(showLoading: false);
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -902,15 +1065,67 @@ class OrdersScreenState extends State<OrdersScreen> {
       backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
         backgroundColor: const Color(0xFF0F172A),
-        title: const Text('Orders Directory', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+        title: Text(
+          _isSelectMode ? '${_selectedOrderIds.length} Selected' : 'Orders Directory',
+          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+        ),
+        leading: _isSelectMode
+            ? IconButton(
+                icon: const Icon(Icons.close, color: Colors.white),
+                onPressed: _toggleSelectMode,
+              )
+            : null,
         elevation: 0,
         actions: [
+          if (_isSelectMode)
+            TextButton(
+              onPressed: _selectAllVisible,
+              child: const Text('Select All', style: TextStyle(color: Colors.amberAccent, fontWeight: FontWeight.bold)),
+            )
+          else if (_filteredOrders.any(_isOrderSelectable))
+            TextButton.icon(
+              icon: const Icon(Icons.checklist, color: Colors.amberAccent, size: 20),
+              label: const Text('Select', style: TextStyle(color: Colors.amberAccent, fontWeight: FontWeight.bold)),
+              onPressed: _toggleSelectMode,
+            ),
           IconButton(
             icon: const Icon(Icons.refresh, color: Colors.white),
             onPressed: _loadOrders,
           ),
         ],
       ),
+      bottomNavigationBar: (_isSelectMode && _selectedOrderIds.isNotEmpty)
+          ? SafeArea(
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  boxShadow: [BoxShadow(color: Colors.black12, blurRadius: 8, offset: Offset(0, -2))],
+                ),
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF059669),
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  icon: _isBulkDelivering
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                        )
+                      : const Icon(Icons.done_all, color: Colors.white),
+                  label: Text(
+                    _isBulkDelivering
+                        ? 'Delivering...'
+                        : 'Deliver Selected (${_selectedOrderIds.length})',
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15),
+                  ),
+                  onPressed: _isBulkDelivering ? null : _handleBulkDeliver,
+                ),
+              ),
+            )
+          : null,
       body: Column(
         children: [
           // Search Bar
@@ -1003,45 +1218,75 @@ class OrdersScreenState extends State<OrdersScreen> {
                       )
                     : RefreshIndicator(
                         onRefresh: _loadOrders,
-                        child: ListView.builder(
-                          padding: const EdgeInsets.all(16),
-                          itemCount: _filteredOrders.length,
-                          itemBuilder: (context, idx) {
-                            final o = _filteredOrders[idx];
-                            final orderId = _resolveOrderId(o);
-                            final billNo = o['order_number'] ?? 'Bill-#$orderId';
-                            final custName = o['customer_name'] ?? 'Walk-in';
-                            final phone = (o['customer_mobile'] ?? '').toString();
-                            final status = (o['status'] ?? 'NEW').toString();
-                            final total = o['total_amount'] ?? 0;
-                            final remaining = o['remaining_amount'] ?? 0;
-                            final alert = _getDeliveryAlert(o);
+                        child: Scrollbar(
+                          controller: _listScrollCtrl,
+                          thumbVisibility: true,
+                          interactive: true,
+                          thickness: 6,
+                          radius: const Radius.circular(8),
+                          child: ListView.builder(
+                            controller: _listScrollCtrl,
+                            padding: const EdgeInsets.fromLTRB(16, 16, 16, 80),
+                            itemCount: _filteredOrders.length,
+                            itemBuilder: (context, idx) {
+                              final o = _filteredOrders[idx];
+                              final orderId = _resolveOrderId(o);
+                              final billNo = o['order_number'] ?? 'Bill-#$orderId';
+                              final custName = o['customer_name'] ?? 'Walk-in';
+                              final phone = (o['customer_mobile'] ?? '').toString();
+                              final status = (o['status'] ?? 'NEW').toString();
+                              final total = o['total_amount'] ?? 0;
+                              final remaining = o['remaining_amount'] ?? 0;
+                              final alert = _getDeliveryAlert(o);
+                              final isSelectable = _isOrderSelectable(o);
+                              final isSelected = _selectedOrderIds.contains(orderId);
 
-                            return Card(
-                              elevation: alert != null ? 2 : 0,
-                              margin: const EdgeInsets.only(bottom: 12),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(16),
-                                side: BorderSide(
-                                  color: alert != null ? alert.borderColor.withValues(alpha: 0.6) : Colors.grey.shade200,
-                                  width: alert != null ? 1.5 : 1.0,
+                              return Card(
+                                elevation: alert != null ? 2 : 0,
+                                margin: const EdgeInsets.only(bottom: 12),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(16),
+                                  side: BorderSide(
+                                    color: isSelected
+                                        ? const Color(0xFF059669)
+                                        : (alert != null ? alert.borderColor.withValues(alpha: 0.6) : Colors.grey.shade200),
+                                    width: isSelected ? 1.8 : (alert != null ? 1.5 : 1.0),
+                                  ),
                                 ),
-                              ),
-                              color: alert != null ? alert.bgColor.withValues(alpha: 0.25) : Colors.white,
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(16),
-                                onTap: () async {
-                                  await Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (_) => OrderDetailsScreen(
-                                        orderId: orderId,
-                                        onOrderUpdated: _loadOrders,
+                                color: isSelected
+                                    ? const Color(0xFFECFDF5)
+                                    : (alert != null ? alert.bgColor.withValues(alpha: 0.25) : Colors.white),
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(16),
+                                  onLongPress: isSelectable
+                                      ? () {
+                                          if (!_isSelectMode) {
+                                            setState(() => _isSelectMode = true);
+                                          }
+                                          _toggleOrderSelection(orderId);
+                                        }
+                                      : null,
+                                  onTap: () async {
+                                    if (_isSelectMode) {
+                                      if (isSelectable) {
+                                        _toggleOrderSelection(orderId);
+                                      }
+                                      return;
+                                    }
+                                    await Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => OrderDetailsScreen(
+                                          orderId: orderId,
+                                          onOrderUpdated: () {
+                                            _loadOrders(showLoading: false);
+                                            widget.onOrderStatusChanged?.call();
+                                          },
+                                        ),
                                       ),
-                                    ),
-                                  );
-                                  _loadOrders(showLoading: false);
-                                },
+                                    );
+                                    _loadOrders(showLoading: false);
+                                  },
                                 child: Padding(
                                   padding: const EdgeInsets.all(14),
                                   child: Column(
@@ -1078,9 +1323,25 @@ class OrdersScreenState extends State<OrdersScreen> {
                                       Row(
                                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                         children: [
-                                          Text(
-                                            billNo,
-                                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Color(0xFF0F172A)),
+                                          Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              if (_isSelectMode && isSelectable)
+                                                Padding(
+                                                  padding: const EdgeInsets.only(right: 6),
+                                                  child: Checkbox(
+                                                    value: isSelected,
+                                                    activeColor: const Color(0xFF059669),
+                                                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                                    visualDensity: VisualDensity.compact,
+                                                    onChanged: (_) => _toggleOrderSelection(orderId),
+                                                  ),
+                                                ),
+                                              Text(
+                                                billNo,
+                                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Color(0xFF0F172A)),
+                                              ),
+                                            ],
                                           ),
                                           Row(
                                             mainAxisSize: MainAxisSize.min,
@@ -1334,7 +1595,10 @@ class OrdersScreenState extends State<OrdersScreen> {
                                                       MaterialPageRoute(
                                                         builder: (_) => NewOrderScreen(
                                                           editOrder: o,
-                                                          onOrderUpdated: _loadOrders,
+                                                          onOrderUpdated: () {
+                                                            _loadOrders();
+                                                            widget.onOrderStatusChanged?.call();
+                                                          },
                                                         ),
                                                       ),
                                                     );
@@ -1395,6 +1659,7 @@ class OrdersScreenState extends State<OrdersScreen> {
                               ),
                             );
                           },
+                        ),
                         ),
                       ),
           ),

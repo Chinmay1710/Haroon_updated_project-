@@ -26,6 +26,7 @@ class CustomersScreenState extends State<CustomersScreen> {
   List<Customer> _allCustomers = [];
   List<Customer> _filteredCustomers = [];
   final TextEditingController _searchCtrl = TextEditingController();
+  final ScrollController _listScrollCtrl = ScrollController();
 
   void reloadCustomers() {
     _loadCustomers();
@@ -35,6 +36,13 @@ class CustomersScreenState extends State<CustomersScreen> {
   void initState() {
     super.initState();
     _loadCustomers();
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    _listScrollCtrl.dispose();
+    super.dispose();
   }
 
   Future<void> _loadCustomers({bool showLoading = true}) async {
@@ -702,9 +710,16 @@ class CustomersScreenState extends State<CustomersScreen> {
                       )
                     : RefreshIndicator(
                         onRefresh: _loadCustomers,
-                        child: ListView.separated(
-                          padding: const EdgeInsets.all(16),
-                          itemCount: _filteredCustomers.length,
+                        child: Scrollbar(
+                          controller: _listScrollCtrl,
+                          thumbVisibility: true,
+                          interactive: true,
+                          thickness: 6,
+                          radius: const Radius.circular(8),
+                          child: ListView.separated(
+                            controller: _listScrollCtrl,
+                            padding: const EdgeInsets.fromLTRB(16, 16, 16, 80),
+                            itemCount: _filteredCustomers.length,
                           separatorBuilder: (_, __) => const SizedBox(height: 8),
                           itemBuilder: (context, index) {
                             final c = _filteredCustomers[index];
@@ -757,6 +772,7 @@ class CustomersScreenState extends State<CustomersScreen> {
                               ),
                             );
                           },
+                        ),
                         ),
                       ),
           ),

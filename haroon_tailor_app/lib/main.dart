@@ -154,8 +154,20 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   Widget build(BuildContext context) {
     final screens = [
       DashboardScreen(key: _dashboardKey, onTabChange: _onTabTapped),
-      OrdersScreen(key: _ordersKey),
-      DeliveriesScreen(key: _deliveriesKey),
+      OrdersScreen(
+        key: _ordersKey,
+        onOrderStatusChanged: () {
+          _deliveriesKey.currentState?.reloadDeliveries();
+          _dashboardKey.currentState?.reloadDashboard();
+        },
+      ),
+      DeliveriesScreen(
+        key: _deliveriesKey,
+        onDeliveryUpdated: () {
+          _ordersKey.currentState?.reloadOrders();
+          _dashboardKey.currentState?.reloadDashboard();
+        },
+      ),
       CustomersScreen(key: _customersKey),
       SettingsScreen(onThemeChanged: widget.onThemeChanged),
     ];

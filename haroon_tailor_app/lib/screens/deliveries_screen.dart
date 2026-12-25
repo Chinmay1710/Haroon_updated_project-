@@ -7,7 +7,8 @@ import '../utils/phone_utils.dart';
 import 'order_details_screen.dart';
 
 class DeliveriesScreen extends StatefulWidget {
-  const DeliveriesScreen({super.key});
+  final VoidCallback? onDeliveryUpdated;
+  const DeliveriesScreen({super.key, this.onDeliveryUpdated});
 
   @override
   State<DeliveriesScreen> createState() => DeliveriesScreenState();
@@ -18,6 +19,7 @@ class DeliveriesScreenState extends State<DeliveriesScreen> {
   List<dynamic> _deliveries = [];
   List<dynamic> _filteredDeliveries = [];
   final TextEditingController _searchCtrl = TextEditingController();
+  final ScrollController _listScrollCtrl = ScrollController();
   bool _isSelectMode = false;
   bool _isBulkDelivering = false;
   final Set<int> _selectedOrderIds = {};
@@ -57,6 +59,7 @@ class DeliveriesScreenState extends State<DeliveriesScreen> {
   @override
   void dispose() {
     _searchCtrl.dispose();
+    _listScrollCtrl.dispose();
     super.dispose();
   }
 
@@ -224,6 +227,7 @@ class DeliveriesScreenState extends State<DeliveriesScreen> {
           _isBulkDelivering = false;
         });
         await _loadDeliveries();
+        widget.onDeliveryUpdated?.call();
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
@@ -466,6 +470,7 @@ class DeliveriesScreenState extends State<DeliveriesScreen> {
         sendWhatsapp: true,
       );
       _loadDeliveries();
+      widget.onDeliveryUpdated?.call();
       if (mounted) {
         if (remainingDue != null && remainingDue > 0) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -600,9 +605,16 @@ class DeliveriesScreenState extends State<DeliveriesScreen> {
                       )
                     : RefreshIndicator(
                         onRefresh: _loadDeliveries,
-                        child: ListView.separated(
-                          padding: const EdgeInsets.all(16),
-                          itemCount: _filteredDeliveries.length,
+                        child: Scrollbar(
+                          controller: _listScrollCtrl,
+                          thumbVisibility: true,
+                          interactive: true,
+                          thickness: 6,
+                          radius: const Radius.circular(8),
+                          child: ListView.separated(
+                            controller: _listScrollCtrl,
+                            padding: const EdgeInsets.fromLTRB(16, 16, 16, 80),
+                            itemCount: _filteredDeliveries.length,
                           separatorBuilder: (_, __) => const SizedBox(height: 12),
                           itemBuilder: (context, index) {
                             final d = Map<String, dynamic>.from(_filteredDeliveries[index]);
@@ -646,7 +658,10 @@ class DeliveriesScreenState extends State<DeliveriesScreen> {
                                     MaterialPageRoute(
                                       builder: (_) => OrderDetailsScreen(
                                         orderId: orderId,
-                                        onOrderUpdated: _loadDeliveries,
+                                        onOrderUpdated: () {
+                                          _loadDeliveries();
+                                          widget.onDeliveryUpdated?.call();
+                                        },
                                       ),
                                     ),
                                   );
@@ -762,6 +777,7 @@ class DeliveriesScreenState extends State<DeliveriesScreen> {
                               ),
                             );
                           },
+                        ),
                         ),
                       ),
           ),

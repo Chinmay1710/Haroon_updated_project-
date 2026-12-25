@@ -232,24 +232,23 @@ class ApiService {
   }
 
   static Future<Map<String, dynamic>> getDeliveriesDashboard() async {
-    if (!await LocalStorageService.isOfflineMode()) {
-      try {
-        final res = await dispatch('get_deliveries_dashboard');
-        final map = Map<String, dynamic>.from(res ?? {});
-        await LocalStorageService.saveDeliveries(map);
-        return map;
-      } catch (_) {}
-    }
-    // Offline mode: compute dynamically from local orders
     final orders = (await LocalStorageService.getCachedOrders()) ?? [];
-    final readyList = orders.where((o) {
-      if (o is! Map) return false;
-      final s = (o['status'] ?? '').toString();
-      return s == 'STITCHING_COMPLETE' || s == 'PARTIALLY_COMPLETE';
-    }).toList();
-    readyList.sort((a, b) {
-      final tA = DateTime.tryParse(((a['completed_at'] ?? a['partial_at'] ?? a['updated_at']) ?? '').toString());
-      final tB = DateTime.tryParse(((b['completed_at'] ?? b['partial_at'] ?? b['updated_at']) ?? '').toString());
+    final localById = <int, Map<String, dynamic>>{};
+    for (final o in orders) {
+      if (o is Map) {
+        final id = int.tryParse((o['id'] ?? '').toString()) ?? 0;
+        if (id > 0) localById[id] = Map<String, dynamic>.from(o);
+      }
+    }
+
+    int resolveId(dynamic item) => item is Map ? (int.tryParse((item['id'] ?? '').toString()) ?? 0) : 0;
+
+    DateTime? parseTs(dynamic val) =>
+        val == null ? null : DateTime.tryParse(val.toString());
+
+    int compareDeliveryRecency(dynamic a, dynamic b) {
+      final tA = parseTs(a['completed_at'] ?? a['partial_at'] ?? a['updated_at']);
+      final tB = parseTs(b['completed_at'] ?? b['partial_at'] ?? b['updated_at']);
       if (tA != null && tB != null) {
         final cmp = tB.compareTo(tA);
         if (cmp != 0) return cmp;
@@ -258,10 +257,72 @@ class ApiService {
       } else if (tA != null) {
         return -1;
       }
-      final idA = int.tryParse((a['id'] ?? '').toString()) ?? 0;
-      final idB = int.tryParse((b['id'] ?? '').toString()) ?? 0;
-      return idB.compareTo(idA);
-    });
+      return resolveId(b).compareTo(resolveId(a));
+    }
+
+    Map<String, dynamic> mergeWithLocalOrders(Map<String, dynamic> baseMap) {
+      final serverList = List<dynamic>.from(baseMap['deliveries'] ?? const []);
+      final mergedById = <int, Map<String, dynamic>>{};
+      final extraServerItems = <dynamic>[];
+
+      for (final raw in serverList) {
+        if (raw is! Map) continue;
+        final id = resolveId(raw);
+        if (id <= 0) {
+          extraServerItems.add(raw);
+          continue;
+        }
+        final local = localById[id];
+        if (local != null) {
+          final localStatus = (local['status'] ?? '').toString();
+          if (localStatus == 'DELIVERED' || localStatus == 'CANCELLED') {
+            continue; // Exclude orders already marked DELIVERED/CANCELLED locally
+          }
+          if (localStatus == 'STITCHING_COMPLETE' || localStatus == 'PARTIALLY_COMPLETE') {
+            final combined = Map<String, dynamic>.from(raw)..addAll(local);
+            mergedById[id] = combined;
+            continue;
+          }
+        }
+        mergedById[id] = Map<String, dynamic>.from(raw);
+      }
+
+      // Add any locally STITCHING_COMPLETE / PARTIALLY_COMPLETE orders missing from server list
+      for (final entry in localById.entries) {
+        final local = entry.value;
+        final s = (local['status'] ?? '').toString();
+        if (s == 'STITCHING_COMPLETE' || s == 'PARTIALLY_COMPLETE') {
+          mergedById.putIfAbsent(entry.key, () => local);
+        }
+      }
+
+      final mergedList = <dynamic>[...mergedById.values, ...extraServerItems];
+      mergedList.sort(compareDeliveryRecency);
+
+      return {
+        'deliveries': mergedList,
+        'today': baseMap['today'] ?? [],
+        'upcoming': baseMap['upcoming'] ?? [],
+        'overdue': baseMap['overdue'] ?? [],
+      };
+    }
+
+    if (!await LocalStorageService.isOfflineMode()) {
+      try {
+        final res = await dispatch('get_deliveries_dashboard');
+        final map = mergeWithLocalOrders(Map<String, dynamic>.from(res ?? {}));
+        await LocalStorageService.saveDeliveries(map);
+        return map;
+      } catch (_) {}
+    }
+
+    // Offline mode or network failure: compute dynamically from local orders
+    final readyList = orders.where((o) {
+      if (o is! Map) return false;
+      final s = (o['status'] ?? '').toString();
+      return s == 'STITCHING_COMPLETE' || s == 'PARTIALLY_COMPLETE';
+    }).toList();
+    readyList.sort(compareDeliveryRecency);
 
     final map = {
       'deliveries': readyList,
@@ -458,29 +519,42 @@ class ApiService {
       deliveredItemIds: deliveredItemIds,
     );
 
-    // 2. If online mode is active, attempt to dispatch to backend server
-    if (!await LocalStorageService.isOfflineMode()) {
-      try {
-        final payload = <String, dynamic>{
-          'order_id': orderId,
-          'id': orderId,
-          'status': status,
-          'send_whatsapp': sendWhatsapp,
-        };
-        if (deliveredItemIds != null) payload['delivered_item_ids'] = deliveredItemIds;
-        if (readyItemIds != null) payload['ready_item_ids'] = readyItemIds;
-
-        final res = await dispatch('update_order_status', payload);
-        getAllOrders().ignore();
-        getOrderDetails(orderId).ignore();
-        getDashboardStats().ignore();
-        return Map<String, dynamic>.from(res ?? {});
-      } catch (_) {
-        // Cloud sync paused or failed, local update succeeded
-      }
-    }
+    // 2. Sync to backend server asynchronously so UI updates (Deliveries/Bulk Deliver) are instant
+    _syncOrderStatusRemote(
+      orderId: orderId,
+      status: status,
+      sendWhatsapp: sendWhatsapp,
+      deliveredItemIds: deliveredItemIds,
+      readyItemIds: readyItemIds,
+    );
 
     return localResult;
+  }
+
+  static Future<void> _syncOrderStatusRemote({
+    required int orderId,
+    required String status,
+    bool sendWhatsapp = false,
+    List<int>? deliveredItemIds,
+    List<int>? readyItemIds,
+  }) async {
+    if (await LocalStorageService.isOfflineMode()) return;
+    try {
+      final payload = <String, dynamic>{
+        'order_id': orderId,
+        'id': orderId,
+        'status': status,
+        'send_whatsapp': sendWhatsapp,
+      };
+      if (deliveredItemIds != null) payload['delivered_item_ids'] = deliveredItemIds;
+      if (readyItemIds != null) payload['ready_item_ids'] = readyItemIds;
+
+      await dispatch('update_order_status', payload);
+      getOrderDetails(orderId).ignore();
+      getDashboardStats().ignore();
+    } catch (_) {
+      // Cloud sync paused or failed, local update already succeeded
+    }
   }
 
   static Future<Map<String, dynamic>> updateOrderCutting({

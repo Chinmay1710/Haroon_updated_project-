@@ -103,6 +103,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
   final TextEditingController _discountCtrl = TextEditingController();
   final TextEditingController _extraChargesCtrl = TextEditingController();
   final TextEditingController _extraChargesReasonCtrl = TextEditingController();
+  final ScrollController _scrollCtrl = ScrollController();
 
   DateTime _deliveryDate = DateTime.now().add(const Duration(days: 7));
   bool _sendWhatsapp = true;
@@ -392,6 +393,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
 
   @override
   void dispose() {
+    _scrollCtrl.dispose();
     _orderNotesCtrl.dispose();
     _advanceCtrl.dispose();
     _discountCtrl.dispose();
@@ -1706,8 +1708,16 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
         body: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () => FocusScope.of(context).unfocus(),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
+          child: Scrollbar(
+            controller: _scrollCtrl,
+            thumbVisibility: true,
+            interactive: true,
+            thickness: 6,
+            radius: const Radius.circular(8),
+            notificationPredicate: (n) => n.depth == 0,
+            child: SingleChildScrollView(
+              controller: _scrollCtrl,
+              padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -2331,6 +2341,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
             const SizedBox(height: 32),
           ],
         ),
+      ),
       ),
     ),
   ),
