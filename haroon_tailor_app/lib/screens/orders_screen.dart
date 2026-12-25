@@ -49,6 +49,7 @@ class OrdersScreenState extends State<OrdersScreen> {
   late String _selectedStatus;
   final TextEditingController _searchCtrl = TextEditingController();
   final ScrollController _listScrollCtrl = ScrollController();
+  final ScrollController _chipScrollCtrl = ScrollController();
   bool _isSelectMode = false;
   bool _isBulkDelivering = false;
   final Set<int> _selectedOrderIds = {};
@@ -105,6 +106,7 @@ class OrdersScreenState extends State<OrdersScreen> {
   void dispose() {
     _searchCtrl.dispose();
     _listScrollCtrl.dispose();
+    _chipScrollCtrl.dispose();
     super.dispose();
   }
 
@@ -160,7 +162,16 @@ class OrdersScreenState extends State<OrdersScreen> {
 
     final totalDue = selectedOrders.fold<double>(
       0.0,
-      (sum, o) => sum + (double.tryParse((o['remaining_amount'] ?? 0).toString()) ?? 0.0),
+      (sum, o) {
+        double rem = double.tryParse((o['remaining_amount'] ?? 0).toString()) ?? 0.0;
+        if (rem <= 0.01) {
+          final tot = double.tryParse((o['total_amount'] ?? 0).toString()) ?? 0.0;
+          final adv = double.tryParse((o['advance_amount'] ?? 0).toString()) ?? 0.0;
+          final disc = double.tryParse((o['discount'] ?? 0).toString()) ?? 0.0;
+          if (tot > (adv + disc)) rem = tot - (adv + disc);
+        }
+        return sum + rem;
+      },
     );
     final balCurrency = NumberFormat.currency(locale: 'en_IN', symbol: '₹', decimalDigits: 0);
 
@@ -172,13 +183,13 @@ class OrdersScreenState extends State<OrdersScreen> {
           children: [
             const Icon(Icons.done_all, color: Color(0xFF059669)),
             const SizedBox(width: 8),
-            Text('${selectedOrders.length} Orders Deliver?'),
+            Expanded(child: Text('${selectedOrders.length} Orders Deliver?')),
           ],
         ),
         content: Text(
           totalDue > 0
-              ? 'Kya aap selected ${selectedOrders.length} orders ko DELIVERED mark karna chahte hain?\n\nBaqaya ${balCurrency.format(totalDue)} Pending Payments me surakshit rahega.'
-              : 'Kya aap selected ${selectedOrders.length} orders ko DELIVERED mark karna chahte hain?',
+              ? 'Kya aap selected ${selectedOrders.length} orders ko direct DELIVERED & FULL PAID mark karna chahte hain?\n\nBaqaya ${balCurrency.format(totalDue)} bhi Paid maan liya jayega aur orders Delivered list & history me dikhenge.'
+              : 'Kya aap selected ${selectedOrders.length} orders ko direct DELIVERED mark karna chahte hain?\n\nOrders seedha Delivered list & history me dikhenge.',
           style: const TextStyle(fontSize: 14),
         ),
         actions: [
@@ -186,7 +197,7 @@ class OrdersScreenState extends State<OrdersScreen> {
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF059669)),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Yes, Deliver All', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+            child: const Text('Yes, Deliver & Paid', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
           ),
         ],
       ),
@@ -197,16 +208,40 @@ class OrdersScreenState extends State<OrdersScreen> {
     setState(() => _isBulkDelivering = true);
     int deliveredCount = 0;
     try {
-      final deliveredIds = <int>{};
+      final paidAmountsById = <int, double>{};
+      final deliveredBills = <String>{};
       for (final o in selectedOrders) {
         final oid = _resolveOrderId(o);
+        final billNo = (o['order_number'] ?? '').toString().trim();
         if (oid > 0) {
+          double dueAmount = double.tryParse((o['remaining_amount'] ?? 0).toString()) ?? 0.0;
+          final tot = double.tryParse((o['total_amount'] ?? 0).toString()) ?? 0.0;
+          final adv = double.tryParse((o['advance_amount'] ?? 0).toString()) ?? 0.0;
+          final disc = double.tryParse((o['discount'] ?? 0).toString()) ?? 0.0;
+          if (dueAmount <= 0.01 && tot > (adv + disc)) {
+            dueAmount = tot - (adv + disc);
+          }
+
+          // 1. Assume full remaining payment received from customer
+          if (dueAmount > 0.01) {
+            await ApiService.createPayment(
+              orderId: oid,
+              orderNumber: billNo,
+              amount: dueAmount,
+              paymentMethod: 'Cash',
+              sendWhatsapp: false,
+            );
+          }
+
+          // 2. Directly mark order as DELIVERED (skipping Cut Done / Complete)
           await ApiService.updateOrderStatus(
             orderId: oid,
+            orderNumber: billNo,
             status: 'DELIVERED',
             sendWhatsapp: false,
           );
-          deliveredIds.add(oid);
+          paidAmountsById[oid] = dueAmount;
+          if (billNo.isNotEmpty) deliveredBills.add(billNo.toLowerCase());
           deliveredCount++;
         }
       }
@@ -214,7 +249,16 @@ class OrdersScreenState extends State<OrdersScreen> {
         final nowIso = DateTime.now().toIso8601String();
         setState(() {
           for (final ord in _allOrders) {
-            if (ord is Map && deliveredIds.contains(_resolveOrderId(ord))) {
+            if (ord is! Map) continue;
+            final ordId = _resolveOrderId(ord);
+            final ordBill = (ord['order_number'] ?? '').toString().trim().toLowerCase();
+            final matchedByBill = ordBill.isNotEmpty && deliveredBills.contains(ordBill);
+            final matchedById = paidAmountsById.containsKey(ordId);
+            if (matchedByBill || matchedById) {
+              final settled = paidAmountsById[ordId] ?? 0.0;
+              final curAdv = double.tryParse((ord['advance_amount'] ?? 0).toString()) ?? 0.0;
+              ord['advance_amount'] = curAdv + settled;
+              ord['remaining_amount'] = 0.0;
               ord['status'] = 'DELIVERED';
               ord['delivered_at'] = nowIso;
               ord['updated_at'] = nowIso;
@@ -223,12 +267,25 @@ class OrdersScreenState extends State<OrdersScreen> {
           _isSelectMode = false;
           _selectedOrderIds.clear();
           _isBulkDelivering = false;
+          _selectedStatus = 'DELIVERED';
           _applyFilter();
+        });
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (_chipScrollCtrl.hasClients) {
+            _chipScrollCtrl.animateTo(
+              _chipScrollCtrl.position.maxScrollExtent,
+              duration: const Duration(milliseconds: 250),
+              curve: Curves.easeOut,
+            );
+          }
+          if (_listScrollCtrl.hasClients) {
+            _listScrollCtrl.jumpTo(0);
+          }
         });
         widget.onOrderStatusChanged?.call();
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('$deliveredCount orders DELIVERED mark ho gaye!'),
+            content: Text('$deliveredCount orders DELIVERED & Full Paid mark ho gaye!'),
             backgroundColor: const Color(0xFF059669),
           ),
         );
@@ -303,6 +360,11 @@ class OrdersScreenState extends State<OrdersScreen> {
         if (o is! Map || o['is_cut'] != true) return false;
         final status = (o['status'] ?? '').toString();
         return status != 'STITCHING_COMPLETE' && status != 'DELIVERED' && status != 'CANCELLED';
+      }).length;
+
+  int get _deliveredCount => _allOrders.where((o) {
+        if (o is! Map) return false;
+        return (o['status'] ?? '').toString() == 'DELIVERED';
       }).length;
 
   String _formatCutDate(dynamic cutAt) {
@@ -1161,6 +1223,7 @@ class OrdersScreenState extends State<OrdersScreen> {
           // Status Filter Tabs
           // Status Filter Tabs
           SingleChildScrollView(
+            controller: _chipScrollCtrl,
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             child: Row(
@@ -1169,7 +1232,7 @@ class OrdersScreenState extends State<OrdersScreen> {
                 _buildFilterChip('INCOMPLETE', 'Incomplete Orders', count: _incompleteCount),
                 _buildFilterChip('CUTTING_COMPLETE', 'Cutting Complete', count: _cuttingCompleteCount),
                 _buildFilterChip('PARTIALLY_COMPLETE', 'Partially Complete'),
-                _buildFilterChip('DELIVERED', 'Delivered'),
+                _buildFilterChip('DELIVERED', 'Delivered', count: _deliveredCount),
               ],
             ),
           ),

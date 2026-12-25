@@ -385,15 +385,67 @@ void main() {
     expect(remainingIds, isNot(contains(id2)));
   });
 
-  testWidgets('OrdersScreen renders Scrollbar and supports direct multi-select bulk deliver', (tester) async {
+  test('Orders with overlapping numeric id vs bill digits are never falsely deleted', () async {
+    await LocalStorageService.setOfflineMode(true);
+    await LocalStorageService.saveOrders([
+      {
+        'id': 5,
+        'order_number': 'Bill-000123',
+        'customer_name': 'Order 123',
+        'status': 'NEW',
+        'total_amount': 700.0,
+        'advance_amount': 0.0,
+        'remaining_amount': 700.0,
+        'items': [],
+      },
+      {
+        'id': 123,
+        'order_number': 'Bill-000005',
+        'customer_name': 'Order 5',
+        'status': 'NEW',
+        'total_amount': 400.0,
+        'advance_amount': 0.0,
+        'remaining_amount': 400.0,
+        'items': [],
+      },
+    ]);
+
+    await LocalStorageService.createPaymentOffline(
+      orderId: 5,
+      orderNumber: 'Bill-000123',
+      amount: 700.0,
+    );
+    await LocalStorageService.updateOrderStatusOffline(
+      orderId: 5,
+      orderNumber: 'Bill-000123',
+      status: 'DELIVERED',
+    );
+
+    final cached = await LocalStorageService.getCachedOrders();
+    expect(cached!.length, equals(2));
+    final bill123 = cached.firstWhere((o) => o['order_number'] == 'Bill-000123');
+    final bill5 = cached.firstWhere((o) => o['order_number'] == 'Bill-000005');
+    expect(bill123['status'], equals('DELIVERED'));
+    expect(bill123['remaining_amount'], equals(0.0));
+    expect(bill5['status'], equals('NEW'));
+    expect(bill5['remaining_amount'], equals(400.0));
+  });
+
+  testWidgets('OrdersScreen renders Scrollbar and supports direct multi-select bulk deliver & full paid', (tester) async {
     late int id1;
     late int id2;
     await tester.runAsync(() async {
       await LocalStorageService.setOfflineMode(true);
+      await LocalStorageService.saveCustomers([
+        {'id': 42, 'name': 'Aman Khan', 'mobile': '9876543210'},
+      ]);
       final o1 = await LocalStorageService.saveOrderOffline({
         'order_number': 'Bill-000101',
+        'customer_id': 42,
         'customer_name': 'Aman Khan',
+        'customer_mobile': '9876543210',
         'total_amount': 500.0,
+        'advance_amount': 300.0,
         'remaining_amount': 200.0,
         'items': [],
       });
@@ -412,6 +464,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: OrdersScreen(
+          initialStatus: 'INCOMPLETE',
           onOrderStatusChanged: () => statusCallbackCount++,
         ),
       ),
@@ -438,7 +491,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.text('2 Orders Deliver?'), findsOneWidget);
-    await tester.tap(find.text('Yes, Deliver All'));
+    await tester.tap(find.text('Yes, Deliver & Paid'));
     for (int i = 0; i < 40 && statusCallbackCount == 0; i++) {
       await tester.pump(const Duration(milliseconds: 20));
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
@@ -446,10 +499,22 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(statusCallbackCount, greaterThanOrEqualTo(1));
+    // Switched to Delivered list automatically and displays both orders as DELIVERED & Paid!
+    expect(find.text('Bill-000101'), findsOneWidget);
+    expect(find.text('Bill-000102'), findsOneWidget);
+    expect(find.text('DELIVERED'), findsNWidgets(2));
+    expect(find.text('Paid'), findsNWidgets(2));
+
     final cachedOrders = await tester.runAsync(() => LocalStorageService.getCachedOrders());
     final mapById = {for (final o in cachedOrders!) o['id']: o};
     expect(mapById[id1]?['status'], equals('DELIVERED'));
+    expect(mapById[id1]?['remaining_amount'], equals(0.0));
+    expect(mapById[id1]?['advance_amount'], equals(500.0));
     expect(mapById[id2]?['status'], equals('DELIVERED'));
+
+    final custHistory = await tester.runAsync(() => LocalStorageService.computeCustomerDetailsOffline(42));
+    final histOrders = custHistory?['orders'] as List;
+    expect(histOrders.any((o) => o['order_number'] == 'Bill-000101' && o['status'] == 'DELIVERED' && (o['remaining_amount'] as num) == 0), isTrue);
   });
 }
 

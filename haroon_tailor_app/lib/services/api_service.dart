@@ -156,10 +156,19 @@ class ApiService {
       final list = List<dynamic>.from(res ?? []);
       final local = (await LocalStorageService.getCachedOrders()) ?? [];
       final localIds = local.map((o) => o is Map ? o['id'] : null).toSet();
+      final localBills = local
+          .whereType<Map>()
+          .map((o) => (o['order_number'] ?? '').toString().trim().toLowerCase())
+          .where((b) => b.isNotEmpty)
+          .toSet();
       final merged = List<dynamic>.from(local);
       for (var r in list) {
-        if (r is Map && !localIds.contains(r['id'])) {
-          merged.add(r);
+        if (r is Map) {
+          final rBill = (r['order_number'] ?? '').toString().trim().toLowerCase();
+          final dupByBill = rBill.isNotEmpty && localBills.contains(rBill);
+          if (!localIds.contains(r['id']) && !dupByBill) {
+            merged.add(r);
+          }
         }
       }
       await LocalStorageService.saveOrders(merged);
@@ -380,27 +389,41 @@ class ApiService {
   // Create Payment
   static Future<Map<String, dynamic>> createPayment({
     required int orderId,
+    String? orderNumber,
     required double amount,
     String paymentMethod = 'Cash',
     bool sendWhatsapp = true,
   }) async {
     await LocalStorageService.createPaymentOffline(
       orderId: orderId,
+      orderNumber: orderNumber,
       amount: amount,
       paymentMethod: paymentMethod,
     );
-    if (!await LocalStorageService.isOfflineMode()) {
-      try {
-        final res = await dispatch('create_payment', {
-          'order_id': orderId,
-          'amount': amount,
-          'payment_method': paymentMethod,
-          'send_whatsapp': sendWhatsapp,
-        });
-        return Map<String, dynamic>.from(res ?? {});
-      } catch (_) {}
-    }
+    _syncPaymentRemote(
+      orderId: orderId,
+      amount: amount,
+      paymentMethod: paymentMethod,
+      sendWhatsapp: sendWhatsapp,
+    );
     return {'status': 'success', 'order_id': orderId, 'amount': amount};
+  }
+
+  static Future<void> _syncPaymentRemote({
+    required int orderId,
+    required double amount,
+    String paymentMethod = 'Cash',
+    bool sendWhatsapp = true,
+  }) async {
+    if (await LocalStorageService.isOfflineMode()) return;
+    try {
+      await dispatch('create_payment', {
+        'order_id': orderId,
+        'amount': amount,
+        'payment_method': paymentMethod,
+        'send_whatsapp': sendWhatsapp,
+      });
+    } catch (_) {}
   }
 
   static Future<Map<String, dynamic>> updateCustomer({
@@ -506,6 +529,7 @@ class ApiService {
 
   static Future<Map<String, dynamic>> updateOrderStatus({
     required int orderId,
+    String? orderNumber,
     required String status,
     bool sendWhatsapp = false,
     List<int>? deliveredItemIds,
@@ -514,6 +538,7 @@ class ApiService {
     // 1. Update local offline storage first (instant zero-latency UI update)
     final localResult = await LocalStorageService.updateOrderStatusOffline(
       orderId: orderId,
+      orderNumber: orderNumber,
       status: status,
       readyItemIds: readyItemIds,
       deliveredItemIds: deliveredItemIds,
@@ -550,8 +575,6 @@ class ApiService {
       if (readyItemIds != null) payload['ready_item_ids'] = readyItemIds;
 
       await dispatch('update_order_status', payload);
-      getOrderDetails(orderId).ignore();
-      getDashboardStats().ignore();
     } catch (_) {
       // Cloud sync paused or failed, local update already succeeded
     }

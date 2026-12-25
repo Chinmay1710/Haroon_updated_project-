@@ -665,11 +665,10 @@ class LocalStorageService {
       'updated_at': DateTime.now().toIso8601String(),
     };
 
-    final index = orders.indexWhere((o) =>
-        (finalId > 0 && orderMatchesId(o, finalId)) ||
-        (billNo.isNotEmpty && o is Map && (o['order_number'] ?? '').toString() == billNo));
-    if (index >= 0) {
-      orders[index] = orderMap;
+    final existingIdx = _findOrderIndex(orders, finalId, orderNumber: billNo);
+    if (existingIdx >= 0) {
+      orders[existingIdx] = orderMap;
+      _upsertOrderByIdentity(orders, orderMap, finalId);
     } else {
       orders.insert(0, orderMap); // Insert at 0 so it immediately appears at the top!
     }
@@ -708,34 +707,113 @@ class LocalStorageService {
     };
   }
 
-  static bool orderMatchesId(dynamic o, int targetId) {
-    if (o is! Map) return false;
-    if (targetId <= 0) return false;
+  static int _extractOrderIdInt(dynamic o) {
+    if (o is! Map) return 0;
     final idVal = o['id'];
-    if (idVal == targetId) return true;
-    final idNum = int.tryParse(idVal?.toString() ?? '');
-    if (idNum != null && idNum > 0 && idNum == targetId) return true;
-    if (idVal?.toString() == targetId.toString()) return true;
-
-    final onumStr = (o['order_number'] ?? '').toString();
-    if (onumStr == targetId.toString()) return true;
-    final match = RegExp(r'\d+').allMatches(onumStr);
-    if (match.isNotEmpty) {
-      final billDigits = int.tryParse(match.last.group(0) ?? '');
-      if (billDigits != null && billDigits == targetId) return true;
+    if (idVal is int) return idVal > 0 ? idVal : 0;
+    if (idVal is num) {
+      final v = idVal.toInt();
+      return v > 0 ? v : 0;
     }
-    return false;
+    if (idVal != null) {
+      final v = int.tryParse(idVal.toString()) ?? 0;
+      return v > 0 ? v : 0;
+    }
+    return 0;
+  }
+
+  static int _extractBillDigitsInt(dynamic o) {
+    if (o is! Map) return 0;
+    final onumStr = (o['order_number'] ?? '').toString().trim();
+    if (onumStr.isEmpty) return 0;
+    final match = RegExp(r'\d+').allMatches(onumStr);
+    if (match.isEmpty) return 0;
+    return int.tryParse(match.last.group(0) ?? '') ?? 0;
+  }
+
+  static bool orderMatchesId(dynamic o, int targetId) {
+    if (o is! Map || targetId <= 0) return false;
+    final idNum = _extractOrderIdInt(o);
+    if (idNum > 0) {
+      return idNum == targetId;
+    }
+    final onumStr = (o['order_number'] ?? '').toString().trim();
+    if (onumStr == targetId.toString()) return true;
+    return _extractBillDigitsInt(o) == targetId;
+  }
+
+  static int _findOrderIndex(List<dynamic> orders, int orderId, {String? orderNumber}) {
+    final cleanBill = (orderNumber ?? '').trim().toLowerCase();
+    if (cleanBill.isNotEmpty) {
+      final billIdx = orders.indexWhere(
+        (o) => o is Map && (o['order_number'] ?? '').toString().trim().toLowerCase() == cleanBill,
+      );
+      if (billIdx >= 0) return billIdx;
+    }
+    if (orderId > 0) {
+      final exactIdIdx = orders.indexWhere((o) => _extractOrderIdInt(o) == orderId);
+      if (exactIdIdx >= 0) return exactIdIdx;
+
+      final noIdBillIdx = orders.indexWhere(
+        (o) => _extractOrderIdInt(o) <= 0 && _extractBillDigitsInt(o) == orderId,
+      );
+      if (noIdBillIdx >= 0) return noIdBillIdx;
+
+      final fallbackBillIdx = orders.indexWhere((o) => _extractBillDigitsInt(o) == orderId);
+      if (fallbackBillIdx >= 0) return fallbackBillIdx;
+    }
+    return -1;
+  }
+
+  static void _upsertOrderByIdentity(
+    List<dynamic> orders,
+    Map<String, dynamic> targetOrder,
+    int orderId,
+  ) {
+    final billNumStr = (targetOrder['order_number'] ?? '').toString().trim().toLowerCase();
+    final targetIdVal = _extractOrderIdInt(targetOrder);
+    bool updatedAny = false;
+
+    for (int i = orders.length - 1; i >= 0; i--) {
+      final raw = orders[i];
+      if (raw is! Map) continue;
+      final oBNo = (raw['order_number'] ?? '').toString().trim().toLowerCase();
+      final oIdVal = _extractOrderIdInt(raw);
+
+      bool isSame;
+      if (billNumStr.isNotEmpty && oBNo.isNotEmpty) {
+        // Two records with distinct non-empty bill numbers are never duplicates even if numeric IDs overlap.
+        isSame = oBNo == billNumStr;
+      } else {
+        isSame = (oIdVal > 0 && targetIdVal > 0 && oIdVal == targetIdVal) ||
+            (oIdVal > 0 && orderId > 0 && oIdVal == orderId) ||
+            (billNumStr.isNotEmpty && billNumStr == oBNo);
+      }
+
+      if (isSame) {
+        if (!updatedAny) {
+          orders[i] = targetOrder;
+          updatedAny = true;
+        } else {
+          orders.removeAt(i);
+        }
+      }
+    }
+    if (!updatedAny) {
+      orders.insert(0, targetOrder);
+    }
   }
 
   static Future<Map<String, dynamic>> updateOrderStatusOffline({
     required int orderId,
     required String status,
+    String? orderNumber,
     List<int>? readyItemIds,
     List<int>? deliveredItemIds,
   }) async {
     final cached = (await getCachedOrders()) ?? [];
     final List<dynamic> orders = List<dynamic>.from(cached);
-    int index = orders.indexWhere((o) => orderMatchesId(o, orderId));
+    int index = _findOrderIndex(orders, orderId, orderNumber: orderNumber);
 
     Map<String, dynamic>? targetOrder;
     if (index >= 0 && orders[index] is Map) {
@@ -747,7 +825,10 @@ class LocalStorageService {
         targetOrder = Map<String, dynamic>.from(details);
         final bNo = (targetOrder['order_number'] ?? '').toString();
         if (bNo.isNotEmpty) {
-          index = orders.indexWhere((o) => o is Map && (o['order_number'] ?? '').toString() == bNo);
+          index = _findOrderIndex(orders, orderId, orderNumber: bNo);
+          if (index >= 0 && orders[index] is Map) {
+            targetOrder = Map<String, dynamic>.from(orders[index] as Map);
+          }
         }
       }
     }
@@ -839,26 +920,8 @@ class LocalStorageService {
         targetOrder['items'] = itemsList;
       }
 
-      bool updatedAny = false;
       final billNumStr = (targetOrder['order_number'] ?? '').toString().trim();
-      for (int i = orders.length - 1; i >= 0; i--) {
-        if (orders[i] is Map) {
-          final oMap = orders[i] as Map;
-          final oBNo = (oMap['order_number'] ?? '').toString().trim();
-          if (orderMatchesId(oMap, orderId) || (billNumStr.isNotEmpty && oBNo.isNotEmpty && oBNo == billNumStr)) {
-            if (!updatedAny) {
-              orders[i] = targetOrder;
-              updatedAny = true;
-            } else {
-              // Remove duplicate copy of the same order
-              orders.removeAt(i);
-            }
-          }
-        }
-      }
-      if (!updatedAny) {
-        orders.insert(0, targetOrder);
-      }
+      _upsertOrderByIdentity(orders, targetOrder, orderId);
       await saveOrders(orders);
 
       // Save order details cache under orderId, altId, and bill number digits
@@ -910,7 +973,7 @@ class LocalStorageService {
   }) async {
     final cached = (await getCachedOrders()) ?? [];
     final List<dynamic> orders = List<dynamic>.from(cached);
-    int index = orders.indexWhere((o) => orderMatchesId(o, orderId));
+    int index = _findOrderIndex(orders, orderId);
 
     Map<String, dynamic>? targetOrder;
     if (index >= 0 && orders[index] is Map) {
@@ -921,7 +984,10 @@ class LocalStorageService {
         targetOrder = Map<String, dynamic>.from(details);
         final bNo = (targetOrder['order_number'] ?? '').toString();
         if (bNo.isNotEmpty) {
-          index = orders.indexWhere((o) => o is Map && (o['order_number'] ?? '').toString() == bNo);
+          index = _findOrderIndex(orders, orderId, orderNumber: bNo);
+          if (index >= 0 && orders[index] is Map) {
+            targetOrder = Map<String, dynamic>.from(orders[index] as Map);
+          }
         }
       }
     }
@@ -933,26 +999,8 @@ class LocalStorageService {
       targetOrder['cut_by'] = isCut ? cleanCutBy : null;
       targetOrder['updated_at'] = DateTime.now().toIso8601String();
 
-      bool updatedAny = false;
       final billNumStr = (targetOrder['order_number'] ?? '').toString().trim();
-      for (int i = orders.length - 1; i >= 0; i--) {
-        if (orders[i] is Map) {
-          final oMap = orders[i] as Map;
-          final oBNo = (oMap['order_number'] ?? '').toString().trim();
-          if (orderMatchesId(oMap, orderId) || (billNumStr.isNotEmpty && oBNo.isNotEmpty && oBNo == billNumStr)) {
-            if (!updatedAny) {
-              orders[i] = targetOrder;
-              updatedAny = true;
-            } else {
-              // Remove duplicate copy of the same order
-              orders.removeAt(i);
-            }
-          }
-        }
-      }
-      if (!updatedAny) {
-        orders.insert(0, targetOrder);
-      }
+      _upsertOrderByIdentity(orders, targetOrder, orderId);
       await saveOrders(orders);
 
       await saveOrderDetails(orderId, targetOrder);
@@ -985,12 +1033,13 @@ class LocalStorageService {
 
   static Future<Map<String, dynamic>> createPaymentOffline({
     required int orderId,
+    String? orderNumber,
     required double amount,
     String paymentMethod = 'Cash',
   }) async {
     final cached = (await getCachedOrders()) ?? [];
     final List<dynamic> orders = List<dynamic>.from(cached);
-    int index = orders.indexWhere((o) => orderMatchesId(o, orderId));
+    int index = _findOrderIndex(orders, orderId, orderNumber: orderNumber);
 
     Map<String, dynamic>? targetOrder;
     if (index >= 0 && orders[index] is Map) {
@@ -1002,7 +1051,10 @@ class LocalStorageService {
         targetOrder = Map<String, dynamic>.from(details);
         final bNo = (targetOrder['order_number'] ?? '').toString();
         if (bNo.isNotEmpty) {
-          index = orders.indexWhere((o) => o is Map && (o['order_number'] ?? '').toString() == bNo);
+          index = _findOrderIndex(orders, orderId, orderNumber: bNo);
+          if (index >= 0 && orders[index] is Map) {
+            targetOrder = Map<String, dynamic>.from(orders[index] as Map);
+          }
         }
       }
     }
@@ -1032,26 +1084,8 @@ class LocalStorageService {
       });
       targetOrder['payments'] = paymentsList;
 
-      bool updatedAny = false;
       final billNumStr = (targetOrder['order_number'] ?? '').toString().trim();
-      for (int i = orders.length - 1; i >= 0; i--) {
-        if (orders[i] is Map) {
-          final oMap = orders[i] as Map;
-          final oBNo = (oMap['order_number'] ?? '').toString().trim();
-          if (orderMatchesId(oMap, orderId) || (billNumStr.isNotEmpty && oBNo.isNotEmpty && oBNo == billNumStr)) {
-            if (!updatedAny) {
-              orders[i] = targetOrder;
-              updatedAny = true;
-            } else {
-              // Remove duplicate copy of the same order
-              orders.removeAt(i);
-            }
-          }
-        }
-      }
-      if (!updatedAny) {
-        orders.insert(0, targetOrder);
-      }
+      _upsertOrderByIdentity(orders, targetOrder, orderId);
       await saveOrders(orders);
 
       // Save order details cache under orderId, altId, and bill number digits
